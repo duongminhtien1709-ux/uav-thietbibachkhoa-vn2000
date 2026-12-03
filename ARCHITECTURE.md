@@ -1017,3 +1017,40 @@ flowchart TB
 ```
 
 - **Ký duyệt**: `[ARCHITECTURE SIGN-OFF: APPROVED FOR CODING — BẢN VẼ #18]`
+
+---
+
+### Mục 28 / Bản vẽ #19 (2026-12-03): Huấn Luyện RGB → 4 Băng Phổ M3M Trên Dữ Liệu Ruộng Thật (Chu Kỳ 1 — 24/10/2026), So Sánh & Hiệu Chỉnh Với Ảnh Phổ Bay Thật Chu Kỳ 2 (28/11/2026)
+- **Trạng thái**: `[ARCHITECTURE SIGN-OFF: APPROVED FOR CODING — BẢN VẼ #19]`
+- **Dữ liệu (Drive `DATA RAW+ XU LY 2/4 STAGE` — `1UdV4Yk3j60TUxz_gCTezM1zsDlMgrfQf`)**, sao chép server-side bằng `scripts/gdrive_copy_stage_data.py` (nguồn thuộc tài khoản khác, chỉ đọc → **copy**, không move; chỉ lấy `*_D.JPG`, `*_MS_{G,R,RE,NIR}.TIF` và ortho Stage 1):
+  - `Stage1_24-10-2026/Raw_RGB_MS/{DJI_202610240906_015, DJI_202610241018_001}_SurveyBoundary` — bay 50 m (huấn luyện).
+  - `Stage2_28-11-2026/Raw_RGB_MS/DJI_202611280810_001_SurveyBoundary` — bay 80 m (so sánh & hiệu chỉnh).
+  - `Stage1_24-10-2026/Results_Stage1_Ortho` — ortho RGB/Green/Red/RedEdge/NIR/DEM tham chiếu.
+- **Module mới (không sửa module cũ, 0 import cycle, không đụng cổng `8765`)** trong `rgb_to_m3m_pipeline/`:
+  | Tệp | Vai trò | Phụ thuộc |
+  | :--- | :--- | :--- |
+  | `m3m_field_dataset.py` | Ghép cặp ảnh theo `CaptureUUID`, hiệu chỉnh bức xạ DJI (BlackLevel, Vignetting, Gain×Exposure, Irradiance cảm biến ánh sáng × `SensorGainAdjustment`) → hệ số phản xạ tương đối; chỉnh méo `DewarpData`, căn băng `CalibratedHMatrix`, căn RGB→lưới MS bằng SIFT + RANSAC Homography (+ECC tinh chỉnh); tạo cache patch `npy` theo chuyến bay | `cv2`, `tifffile`, `numpy` |
+  | `train_m3m_field.py` | Fine-tune `PhenoPhysSpectralNet` (khởi tạo từ `trained_model_final/best_phenophys_rgb_to_m3m.pt`) trên cache Stage 1 — `--device auto/cuda/xla(TPU)/cpu`, AMP, EMA, xuất ONNX | `models`, `losses`, `spectral_physics`, `m3m_field_dataset` |
+  | `calibrate_stage2.py` | Suy luận toàn ảnh Stage 2, so sánh với MS thật (PSNR/SSIM/RMSE/R²/SAM/NDVI/NDRE), khớp hiệu chỉnh tuyến tính từng băng (gain/offset, Huber) trên tập hiệu chỉnh, đánh giá trước/sau trên tập kiểm tra độc lập, tuỳ chọn fine-tune nhanh | `models`, `spectral_physics`, `m3m_field_dataset` |
+  | `Train_M3M_Field_Stage1_Calibrate_Stage2.ipynb` | Notebook Colab/Kaggle GPU (hoặc TPU) chạy toàn bộ luồng, đọc thẳng từ Drive | 3 script trên |
+
+```mermaid
+flowchart LR
+    subgraph Drive["Drive: DATA RAW+ XU LY 2/4 STAGE"]
+        S1["Stage1 24/10 (50 m)\n_D.JPG + MS_G/R/RE/NIR.TIF"]
+        S2["Stage2 28/11 (80 m)\n_D.JPG + MS_G/R/RE/NIR.TIF"]
+    end
+    S1 --> PREP["m3m_field_dataset.py\nPair CaptureUUID → Radiometric (Irradiance)\n→ Dewarp + CalibratedHMatrix → SIFT Homography RGB→MS"]
+    PREP --> CACHE["Patch cache npy\n(train/val tách theo khối ảnh liên tiếp)"]
+    CACHE --> TRAIN["train_m3m_field.py\nFine-tune PhenoPhysSpectralNet\nGPU (CUDA AMP) / TPU (torch_xla)"]
+    TRAIN --> CKPT["best_m3m_field.pt + .onnx"]
+    S2 --> PREP2["m3m_field_dataset.py\n(cùng chuẩn hoá bức xạ)"]
+    PREP2 --> CAL["calibrate_stage2.py\nSuy luận → So sánh với MS bay thật"]
+    CKPT --> CAL
+    CAL --> FIT["Hiệu chỉnh per-band gain/offset\n(tập hiệu chỉnh 20%)"]
+    FIT --> EVAL["Đánh giá trước/sau trên 80% còn lại\nPSNR · SSIM · R² · SAM · NDVI · NDRE"]
+    EVAL --> OUT["calibration.json · per_image_metrics.csv\nreport.json · comparison PNG → Drive"]
+```
+
+- **Hợp đồng dữ liệu**: mảng `rgb[H,W,3] float32 ∈ [0,1]` (sRGB/255), `ms4[H,W,4] float32` thứ tự `G_560, R_650, RE_730, NIR_860`, giá trị = phản xạ tương đối `ρ = (DN−black)·V(r)/(gain·t_exp)·pCam/Irradiance · K` với hằng `K = 1/RADIO_SCALE` cố định cho mọi chu kỳ (để Stage 1 và Stage 2 so sánh được).
+- **Ký duyệt**: `[ARCHITECTURE SIGN-OFF: APPROVED FOR CODING — BẢN VẼ #19]`
