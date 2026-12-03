@@ -148,7 +148,7 @@ def download(fid, path, expected_size=None, force=False):
             time.sleep(min(2 ** k, 20))
 
 def upload_dir(local_dir, parent_id, folder_name):
-    """Lưu toàn bộ tệp trong local_dir lên Drive (bỏ qua tệp đã có cùng dung lượng)."""
+    # Lưu toàn bộ tệp trong local_dir lên Drive (bỏ qua tệp đã có cùng dung lượng).
     if not os.path.isdir(local_dir):
         return None
     sub = mkdir(parent_id, folder_name)
@@ -179,7 +179,7 @@ def upload_dir(local_dir, parent_id, folder_name):
     return sub
 
 def restore_dir(parent_id, folder_name, local_dir, marker):
-    """Khôi phục mốc đã lưu từ Drive nếu có đủ marker file."""
+    # Khôi phục mốc đã lưu từ Drive nếu có đủ marker file.
     if FORCE_REBUILD:
         return False
     if os.path.isfile(os.path.join(local_dir, marker)):
