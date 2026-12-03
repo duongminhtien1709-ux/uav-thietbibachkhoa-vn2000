@@ -218,7 +218,9 @@ def _fallback_xmp_inject(src: str, dst: str, band: Tuple[int, str, str, int, int
 
 
 # ----------------------------------------------------------------------------- model wrapper
-def build_predictor(ckpt: str, device_name: str = "auto", tile: int = 512, overlap: int = 64) -> Callable:
+def build_predictor(ckpt: str, device_name: str = "auto", tile: int = 512, overlap: int = 256) -> Callable:
+    # 512 px tiles = best accuracy on Stage-2 tests (256/384/768/960 were worse); 50 % overlap averages the
+    # per-tile level shifts caused by the global channel attention -> no visible block seams.
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     if ckpt.lower().endswith(".onnx"):
         import onnxruntime as ort
@@ -238,7 +240,7 @@ def build_predictor(ckpt: str, device_name: str = "auto", tile: int = 512, overl
     def _p(rgb: np.ndarray) -> np.ndarray:
         t = min(tile, rgb.shape[0], rgb.shape[1])
         t -= t % 32
-        return predict_tiled(model, rgb, dev, tile=t, overlap=min(overlap, t // 4))
+        return predict_tiled(model, rgb, dev, tile=t, overlap=min(overlap, t // 2))
     return _p
 
 
@@ -313,6 +315,8 @@ def main() -> None:
     ap.add_argument("--guided_radius", type=int, default=2)
     ap.add_argument("--guided_eps", type=float, default=1e-3)
     ap.add_argument("--device", default="auto")
+    ap.add_argument("--tile", type=int, default=512)
+    ap.add_argument("--overlap", type=int, default=256)
     ap.add_argument("--no_copy_rgb", action="store_true", help="Do not copy the source RGB next to the 4 bands")
     ap.add_argument("--overwrite", action="store_true")
     ap.add_argument("--keep_tree", action="store_true", help="Mirror input sub-folders inside out_dir")
@@ -321,7 +325,7 @@ def main() -> None:
     files = discover_rgb(a.input)
     if not files:
         sys.exit(f"no RGB JPG found in {a.input}")
-    predictor = build_predictor(a.ckpt, a.device)
+    predictor = build_predictor(a.ckpt, a.device, a.tile, a.overlap)
     calib = load_calibration(a.calibration)
     if shutil.which("exiftool") is None:
         print("[warn] exiftool not found -> only XMP (GPS/gimbal) copied. Install: apt-get install libimage-exiftool-perl",
