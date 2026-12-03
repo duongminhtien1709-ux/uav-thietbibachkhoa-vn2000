@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import copy
 import json
+import math
 import os
 import time
 from typing import Dict, Tuple
@@ -25,7 +26,7 @@ from torch.utils.data import DataLoader, Dataset
 from losses import BiophysicalSpectralLoss
 from m3m_field_dataset import MS4_CACHE_RANGE
 from models import build_model
-from spectral_physics import M3M_BAND_NAMES, compute_ndre, compute_ndvi, evaluate_spectral_metrics
+from spectral_physics import M3M_BAND_NAMES, _ssim_2d, compute_ndre, compute_ndvi
 
 
 # ----------------------------------------------------------------------------- device
@@ -103,14 +104,96 @@ class FieldLoss(nn.Module):
 
 @torch.no_grad()
 def evaluate(model: nn.Module, loader: DataLoader, device, max_batches: int = 0) -> Dict[str, float]:
+    """Streaming exact spectral evaluation (<30 MB RAM regardless of validation set size)."""
     model.eval()
-    P, G = [], []
+    use_amp = getattr(device, "type", "") == "cuda"
+    n_pix = 0
+    n_img = 0
+    sse = np.zeros(4, np.float64)
+    mrae_sum = np.zeros(4, np.float64)
+    g_sum = np.zeros(4, np.float64)
+    g_sq = np.zeros(4, np.float64)
+    ssim_sum = np.zeros(4, np.float64)
+    sam_sum = 0.0
+
+    # Vegetation index accumulators: NDVI(3,1), NDRE(3,2), GNDVI(3,0)
+    vi_specs = (("NDVI", 3, 1, True), ("NDRE", 3, 2, True), ("GNDVI", 3, 0, False))
+    vi_acc = {k: {"abs": 0.0, "sse": 0.0, "g": 0.0, "g2": 0.0} for k, _, _, _ in vi_specs}
+
     for i, (rgb, ms) in enumerate(loader):
-        P.append(model(rgb.to(device)).float().cpu().numpy())
-        G.append(ms.numpy())
+        with torch.autocast("cuda", dtype=torch.float16, enabled=use_amp):
+            pred_t = model(rgb.to(device, non_blocking=True))
+        p = np.clip(pred_t.float().cpu().numpy(), 0.0, 1.0)
+        g = np.clip(ms.numpy(), 0.0, 1.0)
+        bs, _, h, w = p.shape
+        n_img += bs
+        n_pix += bs * h * w
+
+        for b in range(4):
+            pb = p[:, b].astype(np.float64, copy=False)
+            gb = g[:, b].astype(np.float64, copy=False)
+            diff = pb - gb
+            sse[b] += float(np.sum(diff * diff))
+            mrae_sum[b] += float(np.sum(np.abs(diff) / (gb + 0.05)))
+            g_sum[b] += float(np.sum(gb))
+            g_sq[b] += float(np.sum(gb * gb))
+            for j in range(bs):
+                ssim_sum[b] += _ssim_2d(p[j, b], g[j, b])
+
+        # Spectral Angle Mapper (SAM) per patch
+        dot = np.sum(p * g, axis=1)
+        denom = np.linalg.norm(p, axis=1) * np.linalg.norm(g, axis=1) + 1e-8
+        sam_sum += float(np.degrees(np.arccos(np.clip(dot / denom, -1.0, 1.0))).mean(axis=(1, 2)).sum())
+
+        # Vegetation indices
+        for name, hi, lo, _ in vi_specs:
+            pv = (p[:, hi] - p[:, lo]) / (p[:, hi] + p[:, lo] + 1e-5)
+            gv = (g[:, hi] - g[:, lo]) / (g[:, hi] + g[:, lo] + 1e-5)
+            d = (pv - gv).astype(np.float64)
+            gv64 = gv.astype(np.float64)
+            a = vi_acc[name]
+            a["abs"] += float(np.sum(np.abs(d)))
+            a["sse"] += float(np.sum(d * d))
+            a["g"] += float(np.sum(gv64))
+            a["g2"] += float(np.sum(gv64 * gv64))
+
         if max_batches and i + 1 >= max_batches:
             break
-    return evaluate_spectral_metrics(np.concatenate(P), np.concatenate(G))
+
+    n_pix = max(n_pix, 1)
+    n_img = max(n_img, 1)
+    metrics: Dict[str, float] = {}
+    psnrs, ssims, mraes, rmses = [], [], [], []
+    for b, bname in enumerate(M3M_BAND_NAMES):
+        mse = sse[b] / n_pix
+        rmse = math.sqrt(max(mse, 1e-12))
+        psnr = 20.0 * math.log10(1.0 / max(rmse, 1e-8))
+        mrae = mrae_sum[b] / n_pix
+        ssim = ssim_sum[b] / n_img
+        ss_tot = g_sq[b] - (g_sum[b] * g_sum[b]) / n_pix
+        r2 = 0.0 if ss_tot < 1e-12 else 1.0 - sse[b] / ss_tot
+        metrics[f"PSNR_{bname}"] = round(psnr, 3)
+        metrics[f"SSIM_{bname}"] = round(ssim, 4)
+        metrics[f"RMSE_{bname}"] = round(rmse, 5)
+        metrics[f"MRAE_{bname}"] = round(mrae, 4)
+        metrics[f"R2_{bname}"] = round(r2, 4)
+        psnrs.append(psnr); ssims.append(ssim); mraes.append(mrae); rmses.append(rmse)
+
+    metrics["PSNR_mean"] = round(float(np.mean(psnrs)), 3)
+    metrics["SSIM_mean"] = round(float(np.mean(ssims)), 4)
+    metrics["RMSE_mean"] = round(float(np.mean(rmses)), 5)
+    metrics["MRAE_mean"] = round(float(np.mean(mraes)), 4)
+    metrics["SAM_deg"] = round(sam_sum / n_img, 3)
+
+    for name, _, _, want_rmse in vi_specs:
+        a = vi_acc[name]
+        ss_tot = a["g2"] - (a["g"] * a["g"]) / n_pix
+        r2 = 0.0 if ss_tot < 1e-12 else 1.0 - a["sse"] / ss_tot
+        metrics[f"{name}_MAE"] = round(a["abs"] / n_pix, 4)
+        if want_rmse:
+            metrics[f"{name}_RMSE"] = round(math.sqrt(max(a["sse"] / n_pix, 1e-12)), 4)
+        metrics[f"{name}_R2"] = round(r2, 4)
+    return metrics
 
 
 @torch.no_grad()
@@ -156,12 +239,14 @@ def main() -> None:
         cache_meta = json.load(f)
     device, kind = pick_device(args.device)
     print(f"=== device={device} ({kind}) | cache={cache_meta['counts']} ===", flush=True)
+    if kind == "cpu":
+        print("[WARN] Đang chạy bằng CPU (rất chậm). Hãy đổi Colab Runtime -> T4 GPU hoặc TPU v5e!", flush=True)
 
     tr = FieldPatchDataset(args.cache_dir, "train", crop=args.crop, train=True, scale_range=(args.min_scale, 1.0))
     va = FieldPatchDataset(args.cache_dir, "val", crop=0, train=False)
     tl = DataLoader(tr, batch_size=args.batch_size, shuffle=True, num_workers=args.workers, drop_last=True,
                     pin_memory=kind == "cuda", persistent_workers=args.workers > 0)
-    vl = DataLoader(va, batch_size=max(4, args.batch_size // 2), shuffle=False, num_workers=args.workers)
+    vl = DataLoader(va, batch_size=max(4, args.batch_size // 2), shuffle=False, num_workers=0)
     if kind == "xla":
         import torch_xla.distributed.parallel_loader as pl  # type: ignore
 
