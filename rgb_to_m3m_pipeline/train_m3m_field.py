@@ -21,7 +21,7 @@ import cv2
 import numpy as np
 import torch
 import torch.nn as nn
-from torch.utils.data import DataLoader, Dataset
+from torch.utils.data import ConcatDataset, DataLoader, Dataset
 
 from losses import BiophysicalSpectralLoss
 from m3m_field_dataset import MS4_CACHE_RANGE
@@ -209,7 +209,7 @@ def save_ckpt(path: str, model: nn.Module, args, epoch: int, metrics: Dict[str, 
         "arch": args.arch, "base_ch": args.base_ch, "band_names": M3M_BAND_NAMES, "epoch": epoch,
         "val_metrics": metrics, "radio_scale": cache_meta.get("radio_scale"),
         "ms_scale": cache_meta.get("ms_scale"), "model_state_dict": model.state_dict(),
-        "source": "Stage1 24-10-2026 field fine-tune",
+        "source": "Stage1 24-10-2026 field fine-tune" + (" + joint " + ",".join(getattr(args, "extra_cache_dir", []) or []) if getattr(args, "extra_cache_dir", None) else ""),
     }, path)
 
 
@@ -231,6 +231,9 @@ def main() -> None:
     ap.add_argument("--workers", type=int, default=2)
     ap.add_argument("--device", default="auto", choices=("auto", "cuda", "xla", "cpu"))
     ap.add_argument("--seed", type=int, default=7)
+    ap.add_argument("--extra_cache_dir", nargs="*", default=[],
+                    help="Model v2 joint training: extra patch caches (e.g. cache_stage2_calib, 20%% Stage-2 shots)")
+    ap.add_argument("--extra_repeat", type=int, default=2, help="Oversample factor for each extra train cache")
     args = ap.parse_args()
 
     torch.manual_seed(args.seed); np.random.seed(args.seed)
@@ -247,6 +250,18 @@ def main() -> None:
     tl = DataLoader(tr, batch_size=args.batch_size, shuffle=True, num_workers=args.workers, drop_last=True,
                     pin_memory=kind == "cuda", persistent_workers=args.workers > 0)
     vl = DataLoader(va, batch_size=max(4, args.batch_size // 2), shuffle=False, num_workers=0)
+    extra_vl = []
+    if args.extra_cache_dir:
+        parts = [tr]
+        for d in args.extra_cache_dir:
+            ex = FieldPatchDataset(d, "train", crop=args.crop, train=True, scale_range=(1.0, 1.0))
+            parts += [ex] * max(1, args.extra_repeat)
+            exv = FieldPatchDataset(d, "val", crop=0, train=False)
+            extra_vl.append((os.path.basename(os.path.normpath(d)),
+                             DataLoader(exv, batch_size=max(4, args.batch_size // 2), shuffle=False, num_workers=0)))
+            print(f"[joint] + {d}: train {len(ex)} x{max(1, args.extra_repeat)} | val {len(exv)}", flush=True)
+        tl = DataLoader(ConcatDataset(parts), batch_size=args.batch_size, shuffle=True, num_workers=args.workers,
+                        drop_last=True, pin_memory=kind == "cuda", persistent_workers=args.workers > 0)
     if kind == "xla":
         import torch_xla.distributed.parallel_loader as pl  # type: ignore
 
@@ -260,7 +275,23 @@ def main() -> None:
     model.to(device)
     ema = copy.deepcopy(model).eval()
 
-    base = evaluate(model, vl, device, args.val_max_batches)
+    def score_of(m: Dict[str, float]) -> float:
+        return m["PSNR_mean"] + 10 * m.get("NDVI_R2", 0) + 10 * m.get("NDRE_R2", 0)
+
+    def eval_all(net: nn.Module) -> Dict[str, float]:
+        """Stage-1 val metrics (top level) + per extra cache val (``extra_<name>``); joint score = mean."""
+        m = evaluate(net, vl, device, args.val_max_batches)
+        scores = [score_of(m)]
+        for name, loader in extra_vl:
+            mx = evaluate(net, loader, device, args.val_max_batches)
+            m[f"extra_{name}"] = mx
+            scores.append(score_of(mx))
+            print(f"    [val {name}] PSNR={mx['PSNR_mean']:.2f} NIR_R2={mx['R2_NIR_860nm']:.3f} "
+                  f"NDVI_R2={mx.get('NDVI_R2', 0):.3f} NDRE_R2={mx.get('NDRE_R2', 0):.3f}", flush=True)
+        m["joint_score"] = float(np.mean(scores))
+        return m
+
+    base = eval_all(model)
     print(f"[baseline pretrained on Stage-1 val] PSNR={base['PSNR_mean']:.2f} NIR_R2={base['R2_NIR_860nm']:.3f} "
           f"NDVI_R2={base.get('NDVI_R2', 0):.3f}", flush=True)
 
@@ -295,8 +326,8 @@ def main() -> None:
             tot += float(loss.detach()); n += 1
             if args.max_batches_per_epoch and n >= args.max_batches_per_epoch:
                 break
-        m = evaluate(ema, vl, device, args.val_max_batches)
-        score = m["PSNR_mean"] + 10 * m.get("NDVI_R2", 0) + 10 * m.get("NDRE_R2", 0)
+        m = eval_all(ema)
+        score = m["joint_score"]
         mark = ""
         if score > best_score:
             best_score, mark = score, " *BEST*"

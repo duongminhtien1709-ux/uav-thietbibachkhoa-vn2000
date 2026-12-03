@@ -8,17 +8,34 @@ import torch.nn.functional as F
 from spectral_physics import VisibleVIStem
 
 
-class SpectralChannelAttention(nn.Module):
-    """Lightweight Squeeze-Excitation channel attention for spectral feature recalibration."""
+def local_mean(x: torch.Tensor, cell: int) -> torch.Tensor:
+    """Smooth local average (window ~3 cells) at full resolution — translation-friendly replacement of
+    the global ``x.mean((2, 3))`` so predictions do not depend on the inference tile size."""
+    h, w = x.shape[-2:]
+    cell = max(1, min(cell, h, w))
+    ph, pw = (-h) % cell, (-w) % cell
+    xp = F.pad(x, (0, pw, 0, ph), mode="replicate") if (ph or pw) else x
+    m = F.avg_pool2d(xp, cell, cell)
+    m = F.avg_pool2d(m, 3, 1, 1, count_include_pad=False)
+    m = F.interpolate(m, size=xp.shape[-2:], mode="bilinear", align_corners=False)
+    return m[..., :h, :w]
 
-    def __init__(self, channels: int, reduction: int = 4) -> None:
+
+class SpectralChannelAttention(nn.Module):
+    """Lightweight Squeeze-Excitation channel attention for spectral feature recalibration.
+
+    ``cell > 0`` -> local (windowed) squeeze instead of the global average (model v2, Drawing #21).
+    """
+
+    def __init__(self, channels: int, reduction: int = 4, cell: int = 0) -> None:
         super().__init__()
         mid = max(channels // reduction, 8)
         self.fc1 = nn.Conv2d(channels, mid, 1, bias=True)
         self.fc2 = nn.Conv2d(mid, channels, 1, bias=True)
+        self.cell = cell
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        w = x.mean(dim=(2, 3), keepdim=True)
+        w = local_mean(x, self.cell) if self.cell else x.mean(dim=(2, 3), keepdim=True)
         w = torch.sigmoid(self.fc2(F.silu(self.fc1(w))))
         return x * w
 
@@ -26,7 +43,7 @@ class SpectralChannelAttention(nn.Module):
 class SpectralResBlock(nn.Module):
     """Depthwise-separable residual block with spectral channel attention."""
 
-    def __init__(self, in_ch: int, out_ch: int) -> None:
+    def __init__(self, in_ch: int, out_ch: int, cell: int = 0) -> None:
         super().__init__()
         self.proj = nn.Conv2d(in_ch, out_ch, 1, bias=False) if in_ch != out_ch else nn.Identity()
         self.dw1 = nn.Conv2d(in_ch, in_ch, 3, padding=1, groups=in_ch, bias=False)
@@ -35,7 +52,7 @@ class SpectralResBlock(nn.Module):
         self.dw2 = nn.Conv2d(out_ch, out_ch, 3, padding=1, groups=out_ch, bias=False)
         self.pw2 = nn.Conv2d(out_ch, out_ch, 1, bias=False)
         self.bn2 = nn.BatchNorm2d(out_ch)
-        self.attn = SpectralChannelAttention(out_ch)
+        self.attn = SpectralChannelAttention(out_ch, cell=cell)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         res = self.proj(x)
@@ -46,9 +63,12 @@ class SpectralResBlock(nn.Module):
 
 
 class SpectralSelfAttention(nn.Module):
-    """Spectral-wise multi-head self-attention (MST++ style) over channel tokens."""
+    """Spectral-wise multi-head self-attention (MST++ style) over channel tokens.
 
-    def __init__(self, dim: int, num_heads: int = 4) -> None:
+    ``window > 0`` -> channel Gram matrices computed per spatial window (model v2) instead of the whole tile.
+    """
+
+    def __init__(self, dim: int, num_heads: int = 4, window: int = 0) -> None:
         super().__init__()
         self.num_heads = num_heads
         self.head_dim = dim // num_heads
@@ -56,18 +76,31 @@ class SpectralSelfAttention(nn.Module):
         self.dw = nn.Conv2d(dim * 3, dim * 3, 3, padding=1, groups=dim * 3, bias=False)
         self.proj = nn.Conv2d(dim, dim, 1, bias=True)
         self.temp = nn.Parameter(torch.ones(num_heads, 1, 1))
+        self.window = window
 
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
-        b, c, h, w = x.shape
-        qkv = self.dw(self.qkv(x))
+    def _attend(self, qkv: torch.Tensor) -> torch.Tensor:
+        b, c3, h, w = qkv.shape
         q, k, v = qkv.chunk(3, dim=1)
         q = F.normalize(q.reshape(b, self.num_heads, self.head_dim, h * w), dim=-1)
         k = F.normalize(k.reshape(b, self.num_heads, self.head_dim, h * w), dim=-1)
         v = v.reshape(b, self.num_heads, self.head_dim, h * w)
         attn = torch.matmul(q, k.transpose(-2, -1)) * self.temp
         attn = attn.softmax(dim=-1)
-        out = torch.matmul(attn, v).reshape(b, c, h, w)
-        return x + self.proj(out)
+        return torch.matmul(attn, v).reshape(b, c3 // 3, h, w)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        b, c, h, w = x.shape
+        qkv = self.dw(self.qkv(x))
+        ws = self.window
+        if not ws or (h <= ws and w <= ws):
+            return x + self.proj(self._attend(qkv))
+        ph, pw = (-h) % ws, (-w) % ws
+        qp = F.pad(qkv, (0, pw, 0, ph), mode="replicate") if (ph or pw) else qkv
+        H, W = qp.shape[-2:]
+        nh, nw = H // ws, W // ws
+        win = qp.reshape(b, 3 * c, nh, ws, nw, ws).permute(0, 2, 4, 1, 3, 5).reshape(b * nh * nw, 3 * c, ws, ws)
+        out = self._attend(win).reshape(b, nh, nw, c, ws, ws).permute(0, 3, 1, 4, 2, 5).reshape(b, c, H, W)
+        return x + self.proj(out[..., :h, :w])
 
 
 class PhenoPhysSpectralNet(nn.Module):
@@ -86,8 +119,13 @@ class PhenoPhysSpectralNet(nn.Module):
       - 100% ONNX opset-17 & WebGPU friendly (no dynamic ops outside static resize)
     """
 
-    def __init__(self, base_ch: int = 32, use_spectral_transformer: bool = True) -> None:
+    def __init__(self, base_ch: int = 32, use_spectral_transformer: bool = True, local_context: bool = False) -> None:
         super().__init__()
+        # local_context=True (model v2, Drawing #21): every global squeeze / Gram matrix becomes local
+        # (~3x32 px full-res neighbourhood) so the output no longer depends on the inference tile size.
+        # Parameter set is identical -> v1 checkpoints load strictly.
+        k1, k2, k3, k4 = (32, 16, 8, 4) if local_context else (0, 0, 0, 0)
+        win = 8 if local_context else 0
         self.vi_stem = VisibleVIStem()
 
         c1 = base_ch
@@ -102,22 +140,22 @@ class PhenoPhysSpectralNet(nn.Module):
         )
 
         # Encoder
-        self.enc1 = SpectralResBlock(c1, c1)
+        self.enc1 = SpectralResBlock(c1, c1, cell=k1)
         self.down1 = nn.Conv2d(c1, c2, 3, stride=2, padding=1, bias=False)
-        self.enc2 = SpectralResBlock(c2, c2)
+        self.enc2 = SpectralResBlock(c2, c2, cell=k2)
         self.down2 = nn.Conv2d(c2, c3, 3, stride=2, padding=1, bias=False)
-        self.enc3 = SpectralResBlock(c3, c3)
+        self.enc3 = SpectralResBlock(c3, c3, cell=k3)
         self.down3 = nn.Conv2d(c3, c4, 3, stride=2, padding=1, bias=False)
 
         # Bottleneck with MST++ spectral self-attention
-        self.bot1 = SpectralResBlock(c4, c4)
-        self.spec_attn = SpectralSelfAttention(c4, num_heads=4) if use_spectral_transformer else nn.Identity()
-        self.bot2 = SpectralResBlock(c4, c4)
+        self.bot1 = SpectralResBlock(c4, c4, cell=k4)
+        self.spec_attn = SpectralSelfAttention(c4, num_heads=4, window=win) if use_spectral_transformer else nn.Identity()
+        self.bot2 = SpectralResBlock(c4, c4, cell=k4)
 
         # Decoder
-        self.dec3 = SpectralResBlock(c4 + c3, c3)
-        self.dec2 = SpectralResBlock(c3 + c2, c2)
-        self.dec1 = SpectralResBlock(c2 + c1, c1)
+        self.dec3 = SpectralResBlock(c4 + c3, c3, cell=k3)
+        self.dec2 = SpectralResBlock(c3 + c2, c2, cell=k2)
+        self.dec1 = SpectralResBlock(c2 + c1, c1, cell=k1)
 
         # Physics-guided linear spectral prior directly from 8 visible/VI channels -> 4 M3M logits
         self.linear_prior = nn.Conv2d(8, 4, 1, bias=True)
@@ -139,7 +177,7 @@ class PhenoPhysSpectralNet(nn.Module):
             nn.Conv2d(c1 + 2, c1, 3, padding=1, bias=False),
             nn.BatchNorm2d(c1),
             nn.SiLU(inplace=True),
-            SpectralChannelAttention(c1),
+            SpectralChannelAttention(c1, cell=k1),
             nn.Conv2d(c1, 1, 1),
         )
 
@@ -148,7 +186,7 @@ class PhenoPhysSpectralNet(nn.Module):
             nn.Conv2d(c1 + 3, c1, 3, padding=1, bias=False),
             nn.BatchNorm2d(c1),
             nn.SiLU(inplace=True),
-            SpectralChannelAttention(c1),
+            SpectralChannelAttention(c1, cell=k1),
             nn.Conv2d(c1, 1, 1),
         )
 
@@ -180,6 +218,8 @@ def build_model(arch: str = "phenophys_lite", base_ch: int = 32) -> nn.Module:
         return PhenoPhysSpectralNet(base_ch=base_ch, use_spectral_transformer=True)
     if arch == "phenophys_gpu":
         return PhenoPhysSpectralNet(base_ch=64, use_spectral_transformer=True)
+    if arch == "phenophys_local":
+        return PhenoPhysSpectralNet(base_ch=base_ch, use_spectral_transformer=True, local_context=True)
     if arch == "unet_cnn":
         return PhenoPhysSpectralNet(base_ch=base_ch, use_spectral_transformer=False)
     raise ValueError(f"Unknown arch: {arch}")

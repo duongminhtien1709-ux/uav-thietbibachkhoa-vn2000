@@ -45,8 +45,8 @@ code("""
 DATA_ROOT_ID = "1UdV4Yk3j60TUxz_gCTezM1zsDlMgrfQf"   # DATA RAW+ XU LY 2/4 STAGE
 INPUT_FOLDER_ID = ""            # <-- ID thư mục ảnh RGB trên Drive (phần cuối link .../folders/<ID>)
 OUTPUT_NAME = "Lan_bay_moi"      # tên thư mục kết quả trên Drive
-MODEL_CHOICE = "run_stage1"     # "run_stage1" (học ở GSD 2.3–3.7 cm) | "run_stage2ft" (fine-tune chu kỳ 2, GSD ~7.4 cm)
-MODEL_GSD_CM = {"run_stage1": 3.0, "run_stage2ft": 7.4}[MODEL_CHOICE]
+MODEL_CHOICE = "run_stage1"     # "run_stage1" (v1, GSD 2.3–3.7 cm) | "run_v2" (v2 ngữ cảnh cục bộ + chung 2 chu kỳ) | "run_stage2ft"
+MODEL_GSD_CM = {"run_stage1": 3.0, "run_v2": 3.7, "run_stage2ft": 7.4}[MODEL_CHOICE]
 USE_STAGE2_CALIBRATION = False  # True chỉ khi bay bằng M3M ở giai đoạn giống chu kỳ 2
 ALTITUDE_M = 0                  # 0 = đọc độ cao bay từ XMP; nhập tay nếu ảnh thiếu RelativeAltitude
 BATCH_FRAMES = 40               # số ảnh mỗi lô (tải -> xử lý -> lưu Drive -> xoá máy ảo)
@@ -72,7 +72,8 @@ CKPT = f"/content/models/{MODEL_CHOICE}/best_m3m_field.pt"
 download(child(mdir, "best_m3m_field.pt"), CKPT)
 CAL = ""
 if USE_STAGE2_CALIBRATION:
-    sub = "stage2_compare_stage1model" if MODEL_CHOICE == "run_stage1" else "stage2_compare_ftmodel"
+    sub = {"run_stage1": "stage2_compare_stage1model", "run_v2": "stage2_compare_v2",
+           "run_stage2ft": "stage2_compare_ftmodel"}[MODEL_CHOICE]
     CAL = f"/content/models/{sub}/calibration_stage2.json"
     download(child(child(CKPT_ROOT_ID, sub), "calibration_stage2.json"), CAL)
 assert os.path.isfile(os.path.join(CODE, "virtual_ms_from_rgb.py")), "Thiếu virtual_ms_from_rgb.py trong Training_RGB2MS/code"

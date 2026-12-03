@@ -1079,3 +1079,32 @@ flowchart TD
 - **Hợp đồng dữ liệu đầu ra**: UInt16, `DN = round(ρ·65535)`, ρ = phản xạ đã hiệu chỉnh (cùng thang `RADIO_SCALE` Bản vẽ #19); XMP thêm `Camera:BandName`, `Camera:CentralWavelength` (560/650/730/860), `Camera:WavelengthFWHM`, `Camera:RigName="VirtualM3M"`, `Camera:RigCameraIndex`, `drone-dji:ImageSource="VirtualMS"`; **không** ghi tag bức xạ DJI (`Irradiance`, `SensorGain`, `BlackLevel`) → phần mềm phải để chế độ *không hiệu chỉnh phản xạ* (dữ liệu đã là phản xạ).
 - **Giới hạn đã nêu với người dùng**: độ nét = ảnh gốc; độ chính xác phổ chỉ kiểm chứng được ở thang MS thật (~2.3–3.7 cm); giai đoạn trổ/chín và cảm biến P4RTK cần khối bay M3M đối chứng để hiệu chỉnh.
 - **Ký duyệt**: `[ARCHITECTURE SIGN-OFF: APPROVED FOR CODING — BẢN VẼ #20]` — 0 import cycle (module lá), không xung đột tệp, I/O rõ ràng, không đụng Web Host `8765`.
+
+### Mục 30 / Bản vẽ #21 (2026-12-03): Model v2 — Ngữ Cảnh Cục Bộ (Không Vệt Khối Theo Ô) + Huấn Luyện Chung Chu Kỳ 1 & 20% Chu Kỳ 2
+- **Trạng thái**: `[ARCHITECTURE SIGN-OFF: APPROVED FOR CODING — BẢN VẼ #21]`
+- **Bằng chứng trước khi thiết kế** (dữ liệu thật Chu kỳ 2, 354 ảnh):
+  - Sai lệch NIR theo từng ảnh dao động −0.26 … +0.27, **liên tục theo không gian** (tương quan ảnh kề nhau 0.88) → sai theo *loại ruộng / giai đoạn*, không phải nhiễu từng ảnh.
+  - Độ phơi sáng RGB (EV) thay đổi ~1.9 stop trong chuyến bay nhưng tương quan với sai số chỉ −0.2 → **không** đưa EV vào model (lợi ích nhỏ, lại gây lệch thang khi đổi sang cảm biến P4RTK).
+  - Val Chu kỳ 1: NDVI R² 0.82 ↔ Chu kỳ 2: 0.64 → khoảng cách giai đoạn sinh trưởng là nguyên nhân chính → **huấn luyện chung** có dữ liệu Chu kỳ 2.
+  - Các khối `SpectralChannelAttention` (trung bình toàn ô) + `SpectralSelfAttention` (Gram toàn ô) làm đầu ra phụ thuộc kích thước ô (học ở crop 160, suy luận ô 512) → vệt chữ nhật.
+- **Thay đổi (tương thích ngược, 0 import cycle, không đụng cổng `8765`)**:
+  | Tệp | Thay đổi |
+  | :--- | :--- |
+  | `models.py` | Tham số `local_context` (mặc định tắt = hành vi cũ). Khi bật: SE dùng trung bình **cục bộ** theo lưới ô `cell` (3×3 ô, nội suy song tuyến), self-attention phổ tính **theo cửa sổ** 8×8 ở bottleneck. **Cùng tên/shape tham số** → khởi tạo trực tiếp từ `run_stage1/best_m3m_field.pt`. Kiến trúc mới: `arch="phenophys_local"`. |
+  | `train_m3m_field.py` | `--extra_cache_dir` (vd `cache_stage2_calib`) + `--extra_repeat` (lặp mẫu Chu kỳ 2) + val gộp; không áp GSD-aug lên cache phụ (đã ở 80 m). |
+  | `scripts/make_m3m_v2_notebook.py` → `Train_M3M_v2_LocalContext_Joint.ipynb` | Khôi phục `cache_stage1` + `cache_stage2_calib` từ Drive → huấn luyện v2 → đánh giá trên **đúng 80% ảnh Chu kỳ 2 chưa thấy** (so sánh công bằng với v1) → lưu `Checkpoints/run_v2`, `stage2_compare_v2`. |
+  | `tests/test_models_local_context.py` | Đầu ra v2 không phụ thuộc ô (sai khác ô 256 vs toàn ảnh nhỏ), nạp được trọng số v1, cùng số tham số. |
+
+```mermaid
+flowchart LR
+    C1["cache_stage1\n6.208 patch (50 m)"] --> J["Dataset gộp\nStage1 (GSD-aug) + Stage2-calib ×repeat"]
+    C2["cache_stage2_calib\n1.464 patch (80 m, 20% đầu)"] --> J
+    W1["run_stage1/best_m3m_field.pt"] -->|"nạp strict (cùng shape)"| M["PhenoPhysSpectralNet v2\nlocal SE + window spectral attention"]
+    J --> M --> R["run_v2/best_m3m_field.pt (+ONNX)"]
+    R --> E["calibrate_stage2.py\n80% ảnh Chu kỳ 2 chưa thấy"]
+    E --> CMP["So sánh v1 ↔ v2\nNDVI MAE/R², NIR R², PSNR"]
+    R --> V["virtual_ms_from_rgb.py\n(Bản vẽ #20)"]
+```
+
+- **Lưu ý đánh giá**: khối hiệu chỉnh (20% đầu) nằm trong tập huấn luyện v2 → chỉ số **chỉ tính trên 80% còn lại**, giống v1.
+- **Ký duyệt**: `[ARCHITECTURE SIGN-OFF: APPROVED FOR CODING — BẢN VẼ #21]`
