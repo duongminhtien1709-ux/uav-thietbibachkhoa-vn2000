@@ -278,18 +278,28 @@ def main() -> None:
         print(f"{k:12s} {before[k]:10.4f} {after['per_band'][k]:10.4f} {after['cross'][k]:10.4f}")
 
     if a.export_calib_cache:
-        from m3m_field_dataset import _process_one
+        from m3m_field_dataset import RADIO_SCALE, _finalize_raw_to_npy, _process_one
         os.makedirs(a.export_calib_cache, exist_ok=True)
         nv = max(1, int(len(cal_shots) * 0.15))
+        counts = {}
         for split, ss in (("train", cal_shots[:-nv]), ("val", cal_shots[-nv:])):
-            res = [r for r in (_process_one((s, 256, 256, 1.0, 24, 0)) for s in ss) if r and "error" not in r and r["n"]]
-            np.save(os.path.join(a.export_calib_cache, f"{split}_rgb.npy"), np.concatenate([r["rgb"] for r in res]))
-            np.save(os.path.join(a.export_calib_cache, f"{split}_ms4.npy"), np.concatenate([r["ms4"] for r in res]))
-        from m3m_field_dataset import RADIO_SCALE
+            r_raw = os.path.join(a.export_calib_cache, f".{split}_rgb.raw")
+            m_raw = os.path.join(a.export_calib_cache, f".{split}_ms4.raw")
+            tot = 0
+            with open(r_raw, "wb") as fr, open(m_raw, "wb") as fm:
+                for s in ss:
+                    r = _process_one((s, 256, 256, 1.0, 24, 0))
+                    if r and "error" not in r and r["n"]:
+                        fr.write(np.ascontiguousarray(r["rgb"]).tobytes())
+                        fm.write(np.ascontiguousarray(r["ms4"]).tobytes())
+                        tot += int(r["n"])
+            _finalize_raw_to_npy(r_raw, os.path.join(a.export_calib_cache, f"{split}_rgb.npy"), (tot, 256, 256, 3), np.uint8)
+            _finalize_raw_to_npy(m_raw, os.path.join(a.export_calib_cache, f"{split}_ms4.npy"), (tot, 256, 256, 4), np.uint16)
+            counts[split] = tot
         with open(os.path.join(a.export_calib_cache, "cache_meta.json"), "w") as f:
-            json.dump({"counts": {"calib_shots": len(cal_shots)}, "radio_scale": RADIO_SCALE, "ms_scale": 1.0,
+            json.dump({"counts": counts, "calib_shots": len(cal_shots), "radio_scale": RADIO_SCALE, "ms_scale": 1.0,
                        "ms4_cache_range": MS4_CACHE_RANGE, "bands": list(BANDS)}, f)
-        print(f"[export] Stage-2 calibration-block cache -> {a.export_calib_cache}", flush=True)
+        print(f"[export] Stage-2 calibration-block cache -> {a.export_calib_cache} ({counts})", flush=True)
 
 
 if __name__ == "__main__":

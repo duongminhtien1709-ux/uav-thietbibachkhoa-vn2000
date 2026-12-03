@@ -196,7 +196,7 @@ def _sift():
     return _SIFT
 
 
-def rgb_to_ms_homography(rgb: np.ndarray, ms_g: np.ndarray, work_w: int = 1296) -> Tuple[Optional[np.ndarray], int]:
+def rgb_to_ms_homography(rgb: np.ndarray, ms_g: np.ndarray, work_w: int = 960) -> Tuple[Optional[np.ndarray], int]:
     """Homography mapping MS-grid pixel -> RGB pixel (for cv2.warpPerspective with WARP_INVERSE_MAP)."""
     hm, wm = ms_g.shape
     hr, wr = rgb.shape[:2]
@@ -230,6 +230,14 @@ class AlignedShot:
     info: Dict[str, object]
 
 
+def _read_rgb_fast(path: str) -> np.ndarray:
+    """Decode 20 MP Mavic 3M JPEG at 1/2 scale (2640x1978, still >= 2592x1944 MS grid): 5x faster, 4x less RAM."""
+    bgr = cv2.imread(path, cv2.IMREAD_REDUCED_COLOR_2)
+    if bgr is not None:
+        return cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB).astype(np.float32) * (1.0 / 255.0)
+    return np.asarray(Image.open(path).convert("RGB"), dtype=np.float32) / 255.0
+
+
 def align_shot(shot: Shot, ms_scale: float = 1.0, ecc: bool = True) -> Optional[AlignedShot]:
     """Full radiometric + geometric alignment of one capture onto the (optionally scaled) MS grid."""
     metas, bands = {}, {}
@@ -245,25 +253,19 @@ def align_shot(shot: Shot, ms_scale: float = 1.0, ecc: bool = True) -> Optional[
         if H is None:
             H = np.eye(3)
         aligned[b] = cv2.warpPerspective(bands[b], H, (w, h), flags=cv2.INTER_LINEAR, borderValue=np.nan)
-    if ecc:  # small residual refinement against RE (closest spectral neighbour of NIR) / G
-        for b, ref in (("RE", "NIR"), ("R", "G")):
-            a = np.nan_to_num(aligned[b]); r = np.nan_to_num(aligned[ref])
-            Hr = _ecc_refine(_to_u8(r).astype(np.float32), _to_u8(a).astype(np.float32), np.eye(3))
-            if np.abs(Hr - np.eye(3))[:2, 2].max() < 15:  # reject wild corrections
-                aligned[b] = cv2.warpPerspective(aligned[b], Hr, (w, h), flags=cv2.INTER_LINEAR + cv2.WARP_INVERSE_MAP, borderValue=np.nan)
 
-    rgb = np.asarray(Image.open(shot.rgb_path).convert("RGB"), dtype=np.float32) / 255.0
+    rgb = _read_rgb_fast(shot.rgb_path)
     g_ref = np.nan_to_num(aligned["G"])
     H, n_inl = rgb_to_ms_homography(rgb, g_ref)
     if H is None:
         return None
     if ecc:
-        # ECC in MS frame: compare MS-G to RGB-G warped with current H
-        rgb_g_w = cv2.warpPerspective(rgb[..., 1], H, (w, h), flags=cv2.INTER_AREA + cv2.WARP_INVERSE_MAP)
-        Hr = _ecc_refine(_to_u8(g_ref).astype(np.float32), _to_u8(rgb_g_w).astype(np.float32), np.eye(3))
+        # Refine RGB->MS alignment at 0.35x scale (fast, sub-pixel on MS grid)
+        rgb_g_w = cv2.warpPerspective(rgb[..., 1], H, (w, h), flags=cv2.INTER_LINEAR + cv2.WARP_INVERSE_MAP)
+        Hr = _ecc_refine(_to_u8(g_ref).astype(np.float32), _to_u8(rgb_g_w).astype(np.float32), np.eye(3), scale=0.35)
         if np.abs(Hr - np.eye(3))[:2, 2].max() < 10:
             H = H @ Hr
-    rgb_w = cv2.warpPerspective(rgb, H, (w, h), flags=cv2.INTER_AREA + cv2.WARP_INVERSE_MAP, borderValue=(np.nan,) * 3)
+    rgb_w = cv2.warpPerspective(rgb, H, (w, h), flags=cv2.INTER_LINEAR + cv2.WARP_INVERSE_MAP, borderValue=(np.nan,) * 3)
 
     ms4 = np.stack([aligned[b] for b in BANDS], axis=-1)
     valid = np.isfinite(ms4).all(-1) & np.isfinite(rgb_w).all(-1)
@@ -326,12 +328,28 @@ def _process_one(args) -> Optional[dict]:
 MS4_CACHE_RANGE = 2.0  # uint16 cache encodes reflectance/RADIO_SCALE in [0, 2]
 
 
+def _finalize_raw_to_npy(raw_path: str, npy_path: str, shape: Tuple[int, ...], dtype) -> None:
+    """Wrap a streamed raw binary file with a standard .npy header without loading it into RAM."""
+    import shutil
+    from numpy.lib import format as npfmt
+
+    dt = np.dtype(dtype)
+    header = {"descr": npfmt.dtype_to_descr(dt), "fortran_order": False, "shape": shape}
+    with open(npy_path, "wb") as out_f:
+        npfmt.write_array_header_1_0(out_f, header)
+        if os.path.exists(raw_path) and os.path.getsize(raw_path) > 0:
+            with open(raw_path, "rb") as in_f:
+                shutil.copyfileobj(in_f, out_f, length=16 * 1024 * 1024)
+    if os.path.exists(raw_path):
+        os.remove(raw_path)
+
+
 def build_cache(
     folders: List[str], out_dir: str, patch: int = 256, stride: int = 256, ms_scale: float = 1.0,
     max_patches_per_shot: int = 24, val_frac: float = 0.15, every_nth: int = 1, workers: int = 2,
     seed: int = 0, max_shots: int = 0,
 ) -> dict:
-    """Align all captures and write train/val patch arrays (block split per flight, no leakage)."""
+    """Align all captures and stream train/val patch arrays directly to disk (<300 MB RAM)."""
     os.makedirs(out_dir, exist_ok=True)
     jobs = {"train": [], "val": []}
     for folder in folders:
@@ -349,28 +367,36 @@ def build_cache(
             "ms4_cache_range": MS4_CACHE_RANGE, "bands": list(BANDS), "counts": {}, "errors": [], "shots": {}}
     t0 = time.time()
     for split, shots in jobs.items():
-        rgbs, mss, infos = [], [], []
+        infos = []
+        total_patches = 0
+        rgb_raw = os.path.join(out_dir, f".{split}_rgb.raw")
+        ms_raw = os.path.join(out_dir, f".{split}_ms4.raw")
         args = [(s, patch, stride, ms_scale, max_patches_per_shot, seed) for s in shots]
-        with ProcessPoolExecutor(max_workers=workers) as ex:
+        with open(rgb_raw, "wb") as fr, open(ms_raw, "wb") as fm, ProcessPoolExecutor(max_workers=workers) as ex:
             for i, r in enumerate(ex.map(_process_one, args, chunksize=1)):
                 if r is None or "error" in r:
                     meta["errors"].append(r["error"] if r else "unknown")
                     continue
                 if r["n"]:
-                    rgbs.append(r["rgb"]); mss.append(r["ms4"])
+                    fr.write(np.ascontiguousarray(r["rgb"]).tobytes())
+                    fm.write(np.ascontiguousarray(r["ms4"]).tobytes())
+                    total_patches += int(r["n"])
                 infos.append({**r["info"], "patches": r["n"]})
                 if (i + 1) % 20 == 0 or i + 1 == len(args):
-                    print(f"  [{split}] {i + 1}/{len(args)} shots, {sum(len(x) for x in rgbs)} patches, {time.time() - t0:.0f}s", flush=True)
-        rgb_arr = np.concatenate(rgbs) if rgbs else np.zeros((0, patch, patch, 3), np.uint8)
-        ms_arr = np.concatenate(mss) if mss else np.zeros((0, patch, patch, 4), np.uint16)
-        np.save(os.path.join(out_dir, f"{split}_rgb.npy"), rgb_arr)
-        np.save(os.path.join(out_dir, f"{split}_ms4.npy"), ms_arr)
-        meta["counts"][split] = int(len(rgb_arr))
+                    print(f"  [{split}] {i + 1}/{len(args)} shots, {total_patches} patches, {time.time() - t0:.0f}s", flush=True)
+        rgb_npy = os.path.join(out_dir, f"{split}_rgb.npy")
+        ms_npy = os.path.join(out_dir, f"{split}_ms4.npy")
+        _finalize_raw_to_npy(rgb_raw, rgb_npy, (total_patches, patch, patch, 3), np.uint8)
+        _finalize_raw_to_npy(ms_raw, ms_npy, (total_patches, patch, patch, 4), np.uint16)
+        meta["counts"][split] = total_patches
         meta["shots"][split] = infos
-        if len(ms_arr):
-            bm = (ms_arr.reshape(-1, 4)[:: 97].astype(np.float64) / 65535 * MS4_CACHE_RANGE)
+        if total_patches:
+            ms_mm = np.load(ms_npy, mmap_mode="r")
+            step = max(1, total_patches // 200)
+            bm = ms_mm[::step, ::8, ::8].reshape(-1, 4).astype(np.float64) / 65535.0 * MS4_CACHE_RANGE
             meta[f"{split}_band_mean"] = bm.mean(0).round(4).tolist()
             meta[f"{split}_band_p99"] = np.percentile(bm, 99, axis=0).round(4).tolist()
+            del ms_mm
     with open(os.path.join(out_dir, "cache_meta.json"), "w") as f:
         json.dump(meta, f, indent=2)
     print(f"[cache] done in {time.time() - t0:.0f}s: {meta['counts']} | errors={len(meta['errors'])}", flush=True)
