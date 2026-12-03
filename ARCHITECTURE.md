@@ -1054,3 +1054,28 @@ flowchart LR
 
 - **Hợp đồng dữ liệu**: mảng `rgb[H,W,3] float32 ∈ [0,1]` (sRGB/255), `ms4[H,W,4] float32` thứ tự `G_560, R_650, RE_730, NIR_860`, giá trị = phản xạ tương đối `ρ = (DN−black)·V(r)/(gain·t_exp)·pCam/Irradiance · K` với hằng `K = 1/RADIO_SCALE` cố định cho mọi chu kỳ (để Stage 1 và Stage 2 so sánh được).
 - **Ký duyệt**: `[ARCHITECTURE SIGN-OFF: APPROVED FOR CODING — BẢN VẼ #19]`
+
+### Mục 29 / Bản vẽ #20 (2026-12-03): Giả Lập Ảnh Phổ RAW Kiểu M3M (`_MS_G/R/RE/NIR.TIF`) Từ Ảnh RGB RAW (Phantom 4 RTK / M3M `_D.JPG`) — Giữ Nguyên Tâm Ảnh & Độ Phân Giải Gốc
+- **Trạng thái**: `[ARCHITECTURE SIGN-OFF: APPROVED FOR CODING — BẢN VẼ #20]`
+- **Mục tiêu**: 1 ảnh RGB RAW vào → 4 ảnh phổ RAW ra (`<prefix>_MS_G.TIF`, `_MS_R.TIF`, `_MS_RE.TIF`, `_MS_NIR.TIF`), **cùng kích thước, cùng lưới pixel** với ảnh gốc (không warp / undistort / crop), **sao chép toàn bộ EXIF + GPS + XMP** (vị trí, độ cao, góc gimbal, tiêu cự, model camera gốc) để Pix4D / Metashape / DJI Terra / ODM tự bình sai như ảnh chụp thật.
+- **Module mới (không sửa module cũ, 0 import cycle, không đụng cổng `8765`)**:
+  | Tệp | Vai trò | Phụ thuộc |
+  | :--- | :--- | :--- |
+  | `rgb_to_m3m_pipeline/virtual_ms_from_rgb.py` | Đọc RGB full-res → tính GSD từ EXIF (tiêu cự, cảm biến, độ cao) → hạ về GSD huấn luyện của model → suy luận theo ô (Hann) → **siêu phân giải dẫn hướng bằng RGB (Guided Filter)** về đúng kích thước gốc → áp hiệu chỉnh per-band (tuỳ chọn, từ `calibration_stage2.json`) → ghi UInt16 phản xạ ×65535 → `exiftool` chép metadata | `models`, `calibrate_stage2.load_model/predict_tiled`, `cv2`, `tifffile`, `exiftool` |
+  | `tests/test_virtual_ms_from_rgb.py` | Kiểm thử: đặt tên tệp, kích thước = ảnh gốc, GPS/EXIF được giữ, guided upsample bảo toàn trung bình | `pytest` |
+
+```mermaid
+flowchart TD
+    IN["RGB RAW\nDJI_0001.JPG (P4RTK 5472x3648)\nhoặc DJI_xxx_D.JPG (M3M 5280x3956)"] --> GSD["GSD ảnh = H·pitch/f\n(EXIF FocalLength, FocalLength35mm, RelativeAltitude)"]
+    GSD --> DOWN["Hạ mẫu về GSD model\n(mặc định 3.0 cm ~ lưới MS lúc huấn luyện)"]
+    DOWN --> NET["PhenoPhysSpectralNet\nsuy luận theo ô + Hann blend"]
+    NET --> GF["Guided Filter dẫn hướng bằng RGB full-res\n→ đúng HxW ảnh gốc"]
+    GF --> CAL["Hiệu chỉnh per-band gain/offset\n(calibration_stage2.json, tuỳ chọn)"]
+    CAL --> W["Ghi 4 TIF UInt16 (ρ × 65535)\n<prefix>_MS_G / _MS_R / _MS_RE / _MS_NIR"]
+    IN -- "exiftool -TagsFromFile: EXIF + GPS + XMP\n(giữ Make/Model/FocalLength gốc)" --> W
+    W --> SW["Pix4D / Metashape / DJI Terra / ODM\n→ orthomosaic G/R/RE/NIR + NDVI/NDRE"]
+```
+
+- **Hợp đồng dữ liệu đầu ra**: UInt16, `DN = round(ρ·65535)`, ρ = phản xạ đã hiệu chỉnh (cùng thang `RADIO_SCALE` Bản vẽ #19); XMP thêm `Camera:BandName`, `Camera:CentralWavelength` (560/650/730/860), `Camera:WavelengthFWHM`, `Camera:RigName="VirtualM3M"`, `Camera:RigCameraIndex`, `drone-dji:ImageSource="VirtualMS"`; **không** ghi tag bức xạ DJI (`Irradiance`, `SensorGain`, `BlackLevel`) → phần mềm phải để chế độ *không hiệu chỉnh phản xạ* (dữ liệu đã là phản xạ).
+- **Giới hạn đã nêu với người dùng**: độ nét = ảnh gốc; độ chính xác phổ chỉ kiểm chứng được ở thang MS thật (~2.3–3.7 cm); giai đoạn trổ/chín và cảm biến P4RTK cần khối bay M3M đối chứng để hiệu chỉnh.
+- **Ký duyệt**: `[ARCHITECTURE SIGN-OFF: APPROVED FOR CODING — BẢN VẼ #20]` — 0 import cycle (module lá), không xung đột tệp, I/O rõ ràng, không đụng Web Host `8765`.
