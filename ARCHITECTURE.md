@@ -1108,3 +1108,34 @@ flowchart LR
 
 - **Lưu ý đánh giá**: khối hiệu chỉnh (20% đầu) nằm trong tập huấn luyện v2 → chỉ số **chỉ tính trên 80% còn lại**, giống v1.
 - **Ký duyệt**: `[ARCHITECTURE SIGN-OFF: APPROVED FOR CODING — BẢN VẼ #21]`
+
+### Mục 31 / Bản vẽ #22 (2026-12-06): Hướng 3 — Neo Phổ Trơn Chống Sọc Sentinel-2 L2A (`10 m → 2,5 cm`) + Chốt An Toàn Mây/Lệch Ngày + Dự Phòng Ngưỡng Giai Đoạn (CK3/CK4)
+- **Trạng thái**: `[ARCHITECTURE SIGN-OFF: APPROVED FOR CODING — BẢN VẼ #22]`
+- **Bằng chứng thực nghiệm trước khi thiết kế** (48 ảnh Mavic 3M thật CK1 `24/10` & CK2 `28/11` đối chiếu Sentinel-2 L2A `48PWR` thật):
+  - So sánh thật: CK1 (`+2 ngày`, lọc `SCL ∈ {4,5,6}`) đạt `r = 0,78` (`10 m`) và **`r = 0,89`** (`30 m`, `NDVI RMSE = 0,106–0,119`, `bias = −0,012..−0,050`). CK2 khi lọc bỏ mây mỏng `SCL = 7` (18,4% ruộng ngày `05/12`) khớp trung bình `NDVI = 0,636` vs `0,618` (`bias = +0,018`), nhưng lệch `+7 ngày` gây sai số cục bộ cao nếu ép cứng `10 m` (`0,102 → 0,182`).
+  - Thang phản xạ tuyệt đối M3M (`RADIO_SCALE = 2500`, không tấm chuẩn) cao hơn Sentinel-2 BOA trung bình `1,25×–1,55×` (tự triệt tiêu trên chỉ số tỷ lệ `NDVI/GNDVI`); kênh `RE` M3M `730 nm` cần nội suy tuyến tính `0,286·B05 (705 nm) + 0,714·B06 (740 nm)`.
+  - Chống sọc `10 m → 2,5 cm` trên 16 ảnh kiểm tra CK2: neo kiểu thô `Nearest` gây sọc/ô vuông rõ rệt (`giật biên = 2,16×`, tới `6,17×`); **Điều biến Mặt phẳng Tỷ lệ Trơn (*Smooth Ratio Modulation*)** đưa giật biên về đúng **`1,00×`** (= Mavic 3M thật), đồng thời đưa **cả 4 chỉ số về `≤ 0,05` cùng lúc**: `NDVI@1m = 0,034`, `NDRE@1m = 0,043`, `GNDVI@1m = 0,039`, `OSAVI@1m = 0,038`, `PSNR = 32,0 dB`.
+- **Cấu trúc module mới (0 import cycle, không đụng cổng Web Host `8765`, tương thích ngược 100%)**:
+  | Tệp | Vai trò | Phụ thuộc |
+  | :--- | :--- | :--- |
+  | `rgb_to_m3m_pipeline/sentinel2_anchor.py` | Tải tự động Sentinel-2 L2A STAC (Earth Search, kiểm tra đúng cờ `earthsearch:boa_offset_applied`, lọc nghiêm `SCL ∈ {4,5,6}` bỏ `SCL=7`, lấp lỗ `float32` bằng EDT), chọn chế độ tự động theo mây & lệch ngày (`s2_10m_smooth` / `s2_30m_soft` / `stage_preset_fallback`), thuật toán **Smooth Ratio Modulation** chống sọc, dự phòng nhân tỷ lệ tán lúa mềm cho CK3/CK4, và CLI neo trực tiếp **Orthomosaic 4 kênh đã ghép** (`anchor-ortho`, xử lý theo ô chồng lặp an toàn RAM + xuất chỉ số `NDVI/NDRE/GNDVI/OSAVI`). | `numpy`, `cv2`, `scipy.ndimage` (tuỳ chọn), `rasterio`/`pyproj` (khi đọc GeoTIFF/STAC) — **module lá, không import ngược `virtual_ms_from_rgb`** |
+  | `rgb_to_m3m_pipeline/virtual_ms_from_rgb.py` | Bổ sung cờ tuỳ chọn `--s2_anchor`, `--s2_flight_date`, `--s2_scale_mode`, `--s2_m3m_scale`, `--stage_preset`, `--s2_force_mode` (mặc định tắt = giữ nguyên hành vi Bản vẽ #20). Tự tải lưới S2 **1 lần/lô** theo vùng GPS chuyến bay, áp neo trơn vào ảnh RAW 4 kênh, ghi thống kê 4 chỉ số (`NDVI/NDRE/GNDVI/OSAVI`) và cờ chế độ neo vào `virtual_ms_manifest.csv`. | `sentinel2_anchor` (lazy import khi bật neo) |
+  | `scripts/make_virtual_ms_notebook.py` → `rgb_to_m3m_pipeline/Virtual_MS_From_RGB.ipynb` | Cập nhật notebook Colab hỗ trợ bật/tắt Hướng 3 (tự tải S2 theo ngày bay, dự phòng CK3/CK4) + ô tuỳ chọn neo trực tiếp Orthomosaic 4 kênh sau khi ghép Pix4D/Metashape/Terra. | `virtual_ms_from_rgb.py`, `sentinel2_anchor.py` |
+  | `tests/test_sentinel2_anchor.py` | Kiểm thử đơn vị & tích hợp: kiểm tra `boa_offset_applied`, chọn chế độ 3 tầng mây/lệch ngày, chứng minh chống sọc (`seam_smooth ≈ 1,0×` vs `seam_nearest > 1,8×`), bảo toàn trung bình `10 m`, dự phòng CK3/CK4 mềm không gây bậc, neo Orthomosaic GeoTIFF theo tile + xuất 4 chỉ số, tích hợp `virtual_ms_from_rgb.process_frame`. | `pytest` |
+
+```mermaid
+flowchart TD
+    RGB["Ảnh RGB RAW (P4RTK / M3M)\nhoặc Orthomosaic 4 kênh đã ghép"] --> AI["AI RGB→4 kênh (v1 / v2)\nG(560), R(650), RE(730), NIR(860)\nGiữ chi tiết tán lá 1,25–2,5 cm"]
+    S2["Sentinel-2 L2A (STAC / GeoTIFF)\nB03, B04, 0.286·B05+0.714·B06, B08\nLọc nghiêm SCL ∈ {4,5,6} (bỏ mây mỏng SCL=7)"] --> GATE{"Kiểm tra chất lượng S2\n(clear_pct & |Δngày|)"}
+    GATE -->|"clear ≥ 90% & Δngày ≤ 3"| M1["Chế độ A: s2_10m_smooth\nGộp AI về 10 m → lưới tỷ lệ r(i,j)\nNội suy mặt phẳng r(x,y) song tuyến (2 vòng)\nGiật biên 1,00× · MAE@1m ≤ 0,043"]
+    GATE -->|"clear ≥ 70% & Δngày ≤ 7"| M2["Chế độ B: s2_30m_soft\nLàm mượt mốc 30 m (cấp thửa)\nTrộn mềm blend=0,65\nKhóa nền giai đoạn, không ép nhiễu ô 10 m"]
+    GATE -->|"Mây kín hoặc Δngày > 7"| M3["Chế độ C: stage_preset_fallback\nNhân tỷ lệ ×k trên mặt nạ tán lá mềm\n(CK3 trổ / CK4 chín vàng · không cộng hằng số)"]
+    AI --> M1 & M2 & M3
+    M1 & M2 & M3 --> OUT["Đầu ra đồng nhất 4 kênh (G, R, RE, NIR)\n• RAW _MS_*.TIF (cùng EXIF/GPS/XMP)\n• hoặc Orthomosaic GeoTIFF + NDVI/NDRE/GNDVI/OSAVI"]
+```
+
+- **Hợp đồng dữ liệu**:
+  - `S2AnchorGrid.bands`: `float32[H,W,4]` thứ tự `(G, R, RE, NIR)` phản xạ `∈ [0, 1]`; `scale_mode="boa"` (phản xạ bề mặt chuẩn) hoặc `"m3m"` (nhân `m3m_scale = 1,35` khớp thang `RADIO_SCALE = 2500` của CK1/CK2).
+  - Luôn ghi `anchor_mode`, `s2_date`, `s2_day_diff`, `s2_clear_pct` vào manifest/JSON kiểm toán để người dùng biết chính xác từng chuyến bay đã neo ở chế độ nào.
+- **Ký duyệt**: `[ARCHITECTURE SIGN-OFF: APPROVED FOR CODING — BẢN VẼ #22]` — 0 import cycle, không xung đột tệp, không gián đoạn Web Host `8765`.
+

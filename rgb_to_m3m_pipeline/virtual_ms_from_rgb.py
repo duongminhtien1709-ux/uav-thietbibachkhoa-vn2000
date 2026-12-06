@@ -108,6 +108,44 @@ def estimate_gsd_cm(path: str, width: int, height: int, altitude_m: Optional[flo
     return float(altitude_m * pitch_mm / f_mm * 100.0)
 
 
+def _dms_to_deg(dms, ref: str) -> Optional[float]:
+    try:
+        d, m, s = (float(x) for x in dms)
+        val = d + m / 60.0 + s / 3600.0
+        return -val if str(ref).upper().startswith(("S", "W")) else val
+    except Exception:
+        return None
+
+
+def extract_frame_geo(path: str) -> Dict[str, Optional[object]]:
+    """Read GPS (lat, lon), GimbalYawDegree, and flight date (YYYY-MM-DD) from EXIF + DJI XMP."""
+    lat: Optional[float] = None
+    lon: Optional[float] = None
+    date_str: Optional[str] = None
+    try:
+        with Image.open(path) as im:
+            ex = im.getexif()
+            gps = ex.get_ifd(0x8825)
+            if gps and 2 in gps and 4 in gps:
+                lat = _dms_to_deg(gps[2], gps.get(1, "N"))
+                lon = _dms_to_deg(gps[4], gps.get(3, "E"))
+            ifd = ex.get_ifd(0x8769)
+            dt_raw = str(ifd.get(36867) or ex.get(306) or "").strip()
+            if len(dt_raw) >= 10 and dt_raw[:4].isdigit():
+                date_str = dt_raw[:10].replace(":", "-")
+    except Exception:
+        pass
+    xmp = _xmp_text(path)
+    if lat is None:
+        lat = _xmp_float(xmp, "GpsLatitude")
+    if lon is None:
+        lon = _xmp_float(xmp, "GpsLongtitude") or _xmp_float(xmp, "GpsLongitude")
+    yaw = _xmp_float(xmp, "GimbalYawDegree")
+    if yaw is None:
+        yaw = _xmp_float(xmp, "FlightYawDegree")
+    return {"lat": lat, "lon": lon, "yaw_deg": 0.0 if yaw is None else float(yaw), "date": date_str}
+
+
 # ----------------------------------------------------------------------------- guided super-resolution
 def _box(x: np.ndarray, r: int) -> np.ndarray:
     return cv2.boxFilter(x, -1, (2 * r + 1, 2 * r + 1), borderType=cv2.BORDER_REFLECT)
@@ -254,11 +292,128 @@ def load_calibration(path: str) -> Optional[np.ndarray]:
     return np.asarray(go, np.float32) if go is not None else None
 
 
+# ----------------------------------------------------------------------------- Option 3 Sentinel-2 anchor integration
+def _apply_option3_anchor(
+    ms: np.ndarray,
+    rgb_path: str,
+    gsd_cm: Optional[float],
+    s2_anchor: object = None,
+    s2_strategy: object = None,
+    stage_preset: str = "none",
+    s2_scale_mode: str = "m3m",
+    s2_m3m_scale: object = None,
+) -> Tuple[np.ndarray, Dict[str, object]]:
+    """Apply Option 3 anti-stripe Sentinel-2 smooth ratio anchor or CK3/CK4 soft fallback (Drawing #22)."""
+    if s2_anchor is None and (not stage_preset or stage_preset == "none"):
+        return ms, {"anchor_mode": "none", "s2_scene_date": "", "s2_clear_pct": ""}
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import sentinel2_anchor as s2a
+
+    strat = s2_strategy
+    if strat is None:
+        if s2_anchor is not None:
+            strat = s2a.select_anchor_strategy(s2_anchor.clear_fraction, s2_anchor.day_diff, stage_preset)
+        else:
+            strat = s2a.select_anchor_strategy(0.0, 999, stage_preset)
+
+    meta: Dict[str, object] = {
+        "anchor_mode": strat.mode,
+        "s2_scene_date": s2_anchor.scene_date if s2_anchor is not None else "",
+        "s2_clear_pct": round(s2_anchor.clear_fraction * 100.0, 1) if s2_anchor is not None else "",
+    }
+    if strat.mode in ("s2_10m_smooth", "s2_30m_soft") and s2_anchor is not None:
+        geo = extract_frame_geo(rgb_path)
+        lat, lon = geo["lat"], geo["lon"]
+        if lat is None or lon is None or not gsd_cm or gsd_cm <= 0:
+            meta["anchor_mode"] = "none(missing_gps_or_gsd)"
+            return ms, meta
+        H, W = ms.shape[:2]
+        # Compute the smooth 10 m gain field at <=1200 px (~4x faster & 16x less RAM on 20 MP frames)
+        if max(H, W) > 1200:
+            ds = 4
+            hs, ws = max(64, H // ds), max(64, W // ds)
+            ms_s = cv2.resize(ms, (ws, hs), interpolation=cv2.INTER_AREA)
+            gsd_m_s = (float(gsd_cm) / 100.0) * (W / float(ws))
+            gx, gy = s2a.compute_frame_grid_coords(hs, ws, float(lon), float(lat), float(geo["yaw_deg"]), gsd_m_s, s2_anchor)
+            gain_s = s2a.compute_smooth_ratio_gain(ms_s, gx, gy, s2_anchor, strat)
+            gain = cv2.resize(gain_s, (W, H), interpolation=cv2.INTER_LINEAR)
+            return np.clip(ms * gain, 0.0, 1.0).astype(np.float32), meta
+        gx, gy = s2a.compute_frame_grid_coords(H, W, float(lon), float(lat), float(geo["yaw_deg"]), float(gsd_cm) / 100.0, s2_anchor)
+        return s2a.apply_smooth_ratio_anchor(ms, gx, gy, s2_anchor, strat), meta
+
+    if strat.mode == "stage_preset_fallback" and stage_preset and stage_preset != "none":
+        out, _ = s2a.apply_stage_preset_fallback(ms, stage_preset, scale_mode=s2_scale_mode, m3m_scale=s2_m3m_scale)
+        return out, meta
+
+    return ms, meta
+
+
+def _resolve_batch_s2_anchor(
+    files: List[str],
+    out_dir: str,
+    s2_anchor_arg: str,
+    flight_date: str,
+    scale_mode: str,
+    m3m_scale: object,
+    stage_preset: str,
+    force_mode: str,
+):
+    """Load or auto-fetch the Sentinel-2 L2A anchor grid ONCE for a batch of RGB frames."""
+    if not s2_anchor_arg and (not stage_preset or stage_preset == "none") and force_mode == "auto":
+        return None, None
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import sentinel2_anchor as s2a
+
+    anc = None
+    if s2_anchor_arg:
+        if s2_anchor_arg.strip().lower() == "auto":
+            lats, lons, dates = [], [], []
+            for fp in files:
+                g = extract_frame_geo(fp)
+                if g["lat"] is not None and g["lon"] is not None:
+                    lats.append(float(g["lat"]))
+                    lons.append(float(g["lon"]))
+                if g["date"]:
+                    dates.append(str(g["date"]))
+            fdate = flight_date or (sorted(dates)[len(dates) // 2] if dates else "")
+            if lats and lons and fdate:
+                try:
+                    anc = s2a.fetch_s2_anchor_stac(
+                        (min(lons), min(lats), max(lons), max(lats)),
+                        flight_date=fdate, scale_mode=scale_mode, m3m_scale=m3m_scale,
+                    )
+                    if anc is not None:
+                        cache_npz = os.path.join(out_dir, "s2_anchor_used.npz")
+                        s2a.save_anchor_grid(anc, cache_npz)
+                except Exception as exc:
+                    print(f"[s2_anchor] WARN STAC fetch failed ({exc}); falling back to stage_preset={stage_preset}", flush=True)
+            else:
+                print("[s2_anchor] WARN missing GPS or flight_date for auto STAC fetch", flush=True)
+        elif s2_anchor_arg.lower().endswith(".npz"):
+            anc = s2a.load_anchor_grid(s2_anchor_arg)
+        else:
+            anc = s2a.load_s2_geotiff(s2_anchor_arg, flight_date=flight_date, scale_mode=scale_mode, m3m_scale=m3m_scale)
+
+    if anc is not None:
+        strat = s2a.select_anchor_strategy(anc.clear_fraction, anc.day_diff, stage_preset, force_mode)
+        print(
+            f"[s2_anchor] scene={anc.scene_date} (Δ={anc.day_diff}d) clear={anc.clear_fraction*100:.1f}% "
+            f"scale={anc.scale_mode} -> mode={strat.mode} ({strat.reason})",
+            flush=True,
+        )
+    else:
+        strat = s2a.select_anchor_strategy(0.0, 999, stage_preset, force_mode)
+        print(f"[s2_anchor] no S2 grid -> mode={strat.mode} ({strat.reason})", flush=True)
+    return anc, strat
+
+
 # ----------------------------------------------------------------------------- per-frame pipeline
 def process_frame(
     rgb_path: str, out_dir: str, predictor: Callable, model_gsd_cm: float = 3.0,
     gsd_cm: Optional[float] = None, altitude_m: Optional[float] = None, calib: Optional[np.ndarray] = None,
     r_low: int = 2, eps: float = 1e-3, use_exiftool: bool = True, copy_rgb: bool = True,
+    s2_anchor: object = None, s2_strategy: object = None, stage_preset: str = "none",
+    s2_scale_mode: str = "m3m", s2_m3m_scale: object = None,
 ) -> Dict[str, object]:
     t0 = time.perf_counter()
     os.makedirs(out_dir, exist_ok=True)
@@ -275,6 +430,10 @@ def process_frame(
     if calib is not None:
         ms = ms * calib[:, 0] + calib[:, 1]
     np.clip(ms, 0.0, 1.0, out=ms)
+    ms, anc_meta = _apply_option3_anchor(
+        ms, rgb_path, g, s2_anchor=s2_anchor, s2_strategy=s2_strategy,
+        stage_preset=stage_preset, s2_scale_mode=s2_scale_mode, s2_m3m_scale=s2_m3m_scale,
+    )
 
     with Image.open(rgb_path) as im:
         ex = im.getexif()
@@ -294,11 +453,16 @@ def process_frame(
     G, R, RE, NIR = (ms[..., i] for i in range(4))
     ndvi = (NIR - R) / (NIR + R + 1e-6)
     ndre = (NIR - RE) / (NIR + RE + 1e-6)
+    gndvi = (NIR - G) / (NIR + G + 1e-6)
+    osavi = 1.16 * (NIR - R) / (NIR + R + 0.16)
     return {
         "rgb": os.path.basename(rgb_path), "width": W, "height": H,
         "gsd_cm": round(g, 3) if g else "", "infer_scale": round(min(scale, 1.0), 4),
         "mean_G": float(G.mean()), "mean_R": float(R.mean()), "mean_RE": float(RE.mean()), "mean_NIR": float(NIR.mean()),
         "ndvi_mean": float(ndvi.mean()), "ndre_mean": float(ndre.mean()),
+        "gndvi_mean": float(gndvi.mean()), "osavi_mean": float(osavi.mean()),
+        "anchor_mode": anc_meta["anchor_mode"], "s2_scene_date": anc_meta["s2_scene_date"],
+        "s2_clear_pct": anc_meta["s2_clear_pct"],
         "exiftool": have_exiftool, "seconds": round(time.perf_counter() - t0, 2),
     }
 
@@ -320,6 +484,15 @@ def main() -> None:
     ap.add_argument("--no_copy_rgb", action="store_true", help="Do not copy the source RGB next to the 4 bands")
     ap.add_argument("--overwrite", action="store_true")
     ap.add_argument("--keep_tree", action="store_true", help="Mirror input sub-folders inside out_dir")
+    # Option 3 (Architecture Drawing #22): anti-stripe Sentinel-2 L2A anchor + CK3/CK4 fallback
+    ap.add_argument("--s2_anchor", default="", help="'auto' (STAC fetch), path to .npz, or local 4-band S2 GeoTIFF")
+    ap.add_argument("--s2_flight_date", default="", help="Flight date YYYY-MM-DD (default: read from EXIF)")
+    ap.add_argument("--s2_scale_mode", choices=("m3m", "boa"), default="m3m", help="Output reflectance scale")
+    ap.add_argument("--s2_m3m_scale", default="1.35", help="Scalar or 4 CSV floats mapping S2 BOA -> M3M scale")
+    ap.add_argument("--stage_preset", choices=("none", "ck3_booting", "ck4_ripening"), default="none",
+                    help="Fallback canopy preset when S2 is cloudy or >7 days away")
+    ap.add_argument("--s2_force_mode", choices=("auto", "s2_10m_smooth", "s2_30m_soft", "stage_preset_fallback", "none"),
+                    default="auto", help="Override automatic 3-tier S2 safety selector")
     a = ap.parse_args()
 
     files = discover_rgb(a.input)
@@ -331,6 +504,10 @@ def main() -> None:
         print("[warn] exiftool not found -> only XMP (GPS/gimbal) copied. Install: apt-get install libimage-exiftool-perl",
               flush=True)
     os.makedirs(a.out_dir, exist_ok=True)
+    s2_anc, s2_strat = _resolve_batch_s2_anchor(
+        files, a.out_dir, a.s2_anchor, a.s2_flight_date, a.s2_scale_mode,
+        a.s2_m3m_scale, a.stage_preset, a.s2_force_mode,
+    )
     rows: List[Dict[str, object]] = []
     root = Path(a.input) if Path(a.input).is_dir() else Path(a.input).parent
     for i, f in enumerate(files, 1):
@@ -339,11 +516,15 @@ def main() -> None:
             print(f"[{i}/{len(files)}] skip (exists) {os.path.basename(f)}", flush=True)
             continue
         try:
-            r = process_frame(f, od, predictor, a.model_gsd_cm, a.gsd_cm or None, a.altitude_m or None, calib,
-                              a.guided_radius, a.guided_eps, copy_rgb=not a.no_copy_rgb)
+            r = process_frame(
+                f, od, predictor, a.model_gsd_cm, a.gsd_cm or None, a.altitude_m or None, calib,
+                a.guided_radius, a.guided_eps, copy_rgb=not a.no_copy_rgb,
+                s2_anchor=s2_anc, s2_strategy=s2_strat, stage_preset=a.stage_preset,
+                s2_scale_mode=a.s2_scale_mode, s2_m3m_scale=a.s2_m3m_scale,
+            )
             rows.append(r)
             print(f"[{i}/{len(files)}] {r['rgb']} {r['width']}x{r['height']} GSD={r['gsd_cm']}cm "
-                  f"NDVI={r['ndvi_mean']:.3f} ({r['seconds']}s)", flush=True)
+                  f"NDVI={r['ndvi_mean']:.3f} NDRE={r['ndre_mean']:.3f} [{r['anchor_mode']}] ({r['seconds']}s)", flush=True)
         except Exception as e:  # keep the batch going
             print(f"[{i}/{len(files)}] ERROR {os.path.basename(f)}: {e}", flush=True)
             rows.append({"rgb": os.path.basename(f), "error": str(e)})
