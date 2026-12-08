@@ -1960,11 +1960,11 @@ grass</textarea>
             <div style="margin-top:7px;">
               <div style="padding:7px 9px;background:#ffffff;border:1px solid #a5f3fc;border-radius:6px;margin-bottom:7px;font-size:11px;">
                 <div style="display:flex;justify-content:space-between;align-items:center;gap:4px;flex-wrap:wrap;">
-                  <strong style="color:#0e7490;">PhenoPhysSpectralNet v2</strong>
-                  <code id="m3m-ep-badge" style="color:#007a52;font-weight:700;">ONNX 1.47 MB · Sẵn sàng</code>
+                  <strong style="color:#0e7490;">PhenoPhysSpectralNet v2 (CK1+CK2)</strong>
+                  <code id="m3m-ep-badge" style="color:#007a52;font-weight:700;">ONNX 1.46 MB · Sẵn sàng</code>
                 </div>
                 <div id="m3m-stats-line" class="tabular-nums" style="color:#334155;margin-top:4px;font-size:10.5px;">
-                  NDVI: — · NDRE: — · GNDVI: —
+                  NDVI: — · NDRE: — · GNDVI: — · OSAVI: —
                 </div>
                 <div id="m3m-exif-line" class="tabular-nums" style="color:#0e7490;margin-top:2px;font-size:10px;display:none;">
                   📍 GPS/RTK: —
@@ -2025,6 +2025,56 @@ grass</textarea>
                   <option value="stitch_m3m">🧩 Chỉ 4 File Ghép M3M (_MS_G/R/RE/NIR + GPS/XMP)</option>
                   <option value="analysis_4band">📊 Chỉ Phân Tích Từng Ảnh (4-Band Float32 + NDVI + CSV)</option>
                 </select>
+              </div>
+
+              <!-- HƯỚNG 3: NEO PHỔ TRƠN SENTINEL-2 CHỐNG SỌC + 4 CHU KỲ BAY -->
+              <div id="m3m-s2-anchor-box" style="padding:6px 8px;background:#f0fdfa;border:1px solid #99f6e4;border-radius:6px;margin-bottom:6px;">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:4px;margin-bottom:5px;">
+                  <label style="display:flex;align-items:center;gap:5px;font-size:10.5px;font-weight:700;color:#0e7490;cursor:pointer;margin:0;">
+                    <input id="m3m-s2-enable-chk" type="checkbox" checked style="width:auto;min-height:auto;margin:0;" />
+                    <span>🛰️ Hướng 3: Neo Phổ Trơn Sentinel-2</span>
+                  </label>
+                  <span id="m3m-s2-status-badge" class="tabular-nums" style="font-size:10px;font-weight:700;color:#0e7490;">Tự động</span>
+                </div>
+                <div style="display:grid;grid-template-columns:1.25fr 1fr;gap:4px;margin-bottom:4px;">
+                  <div>
+                    <label for="m3m-cycle-select" style="font-size:9.5px;margin-bottom:1px;display:block;color:#155e75;">Chu kỳ lịch bay</label>
+                    <select id="m3m-cycle-select" style="margin:0;font-size:10px;min-height:24px;padding:1px 4px;" onchange="onM3MCycleChange()">
+                      <option value="ck3_2026_12_20" selected>CK3 · 20/12/2026 (Sắp trổ · S2C Δ=0d)</option>
+                      <option value="ck4_2027_01_16">CK4 · 16/01/2027 (Chín rộ · S2B −2d)</option>
+                      <option value="ck2_2026_11_28">CK2 · 28/11/2026 (Đẻ nhánh)</option>
+                      <option value="ck1_2026_10_25">CK1 · 25/10/2026 (Sạ / Đầu vụ)</option>
+                      <option value="auto_exif">Tự nhận ngày từ EXIF ảnh</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label for="m3m-flight-date-input" style="font-size:9.5px;margin-bottom:1px;display:block;color:#155e75;">Ngày bay</label>
+                    <input id="m3m-flight-date-input" type="date" value="2026-12-20" style="margin:0;font-size:10px;min-height:24px;padding:1px 4px;" />
+                  </div>
+                </div>
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px;margin-bottom:4px;">
+                  <div>
+                    <select id="m3m-s2-scale-select" style="margin:0;font-size:10px;min-height:24px;padding:1px 4px;" title="Thang phản xạ đích">
+                      <option value="m3m" selected>Thang M3M (×1.35)</option>
+                      <option value="boa">BOA chuẩn S2</option>
+                    </select>
+                  </div>
+                  <div>
+                    <select id="m3m-stage-preset-select" style="margin:0;font-size:10px;min-height:24px;padding:1px 4px;" title="Dự phòng mềm khi mây kín > 7 ngày">
+                      <option value="ck3_booting" selected>Dự phòng CK3 trổ</option>
+                      <option value="ck4_ripening">Dự phòng CK4 chín</option>
+                      <option value="none">Không dự phòng</option>
+                    </select>
+                  </div>
+                </div>
+                <div id="m3m-s2-meta-line" class="tabular-nums" style="font-size:9.5px;color:#0f766e;margin-bottom:5px;line-height:1.3;">
+                  Lịch S1D/S2: CK3 20/12 (trùng S2C Δ=0d) · CK4 16/01 (S2B −2d)
+                </div>
+                <input id="m3m-ortho-file-input" type="file" accept=".tif,.tiff" style="display:none" onchange="handleM3MAnchorOrthoUpload(event)" />
+                <button type="button" id="btn-m3m-anchor-ortho" class="secondary wide" style="font-size:10px;min-height:25px;padding:2px 6px;border-color:#0b7290;color:#0e7490;font-weight:600;" onclick="document.getElementById('m3m-ortho-file-input').click()" title="Neo trực tiếp Orthomosaic 4 kênh đã ghép (Pix4D/Metashape/Terra) chống sọc và tải NDVI, NDRE, GNDVI, OSAVI">
+                  🗺️ Neo Orthomosaic 4-Band (.TIF) + Xuất 4 Chỉ Số
+                </button>
+                <div id="m3m-ortho-result-box" class="tabular-nums" style="display:none;margin-top:4px;font-size:10px;line-height:1.4;color:#0f172a;background:#ffffff;border:1px solid #a5f3fc;border-radius:4px;padding:4px 6px;"></div>
               </div>
 
               <label style="display:flex;align-items:center;gap:6px;font-size:10.5px;color:#155e75;margin-bottom:6px;cursor:pointer;" title="Khi ghép ảnh để so sánh vệ tinh nên TẮT mục này để giữ đồng nhất ánh sáng giữa các ảnh liên tiếp">
@@ -3683,7 +3733,7 @@ grass</textarea>
         if (st) {
           bannerEl.innerHTML = "🌾 <strong>Ô ảnh đã cắt đang soi ở giữa: <code>" + idStr + "</code></strong> (" + gridState.tileW + "×" + gridState.tileH +
             " px · 100% Độ nét gốc) — Đếm được: <strong>" + st.totalRicePlants + " cây lúa</strong> (🟢 <strong>" + st.sharpRicePlants +
-            " cây ngọn nét</strong> · 🟠 <strong>" + st.blurryTipPlants + " cây nhòe ngọn</strong> · ✨ Đã đồng ý thay: <strong>" + st.approvedReplacedPlants + "</strong>).";
+            " cây ngọn nét</strong> · 🟠 <strong>" + st.blurryTipPlants + " cây nhòe ngọn</strong> · ✅ Đã đồng ý thay: <strong>" + st.approvedReplacedPlants + "</strong>).";
         } else {
           bannerEl.innerHTML = "Ô ảnh đang chọn: <code>" + idStr + "</code> (" + gridState.tileW + "×" + gridState.tileH + " px · 100% Độ nét gốc) — Bấm <strong>🚀 Đếm cây lúa từng ô cắt</strong> để đếm từng cây lúa trong ô này.";
         }
@@ -4627,7 +4677,7 @@ grass</textarea>
         const isSel = (idx === gridState.selectedIndex);
         const rowCls = isSel ? " class=\\"active-tile-row\\"" : "";
         const blurryTag = st.approvedReplacedPlants > 0
-          ? ("<span style='color:#007a52;font-weight:700;'>" + st.sharpRicePlants + " nét / ✨" + st.approvedReplacedPlants + " đã thay</span>")
+          ? ("<span style='color:#007a52;font-weight:700;'>" + st.sharpRicePlants + " nét / ✅" + st.approvedReplacedPlants + " đã thay</span>")
           : ("<span>" + st.sharpRicePlants + " nét / <strong style='color:#b45309;'>" + st.blurryTipPlants + " nhòe</strong></span>");
         return "<tr" + rowCls + ">" +
           "<td><code>" + st.tileIdStr + "</code></td>" +
@@ -9129,7 +9179,7 @@ grass</textarea>
     const virtualM3MState = {
       session: null,
       epLabel: "Chưa nạp",
-      modelLabel: "phenophys_rgb_to_m3m.onnx (1.47 MB)",
+      modelLabel: "phenophys_rgb_to_m3m.onnx v2 (1.46 MB)",
       customModelBytes: null,
       activeLayer: "split_ndvi",
       isRunning: false,
@@ -9141,7 +9191,36 @@ grass</textarea>
       currentExifMeta: null,
       batchItems: [],
       batchIndex: -1,
-      batchResults: []
+      batchResults: [],
+      s2AnchorCache: {},
+      lastAnchorInfo: null,
+      flightSchedule: {
+        ck1_2026_10_25: {
+          flight_date: "2026-10-25",
+          stage_preset: "none",
+          meta: "CK1 · 25/10/2026 (dự phòng 24/10) · S1D +2d · S2A 27/10 sạch"
+        },
+        ck2_2026_11_28: {
+          flight_date: "2026-11-28",
+          stage_preset: "none",
+          meta: "CK2 · 28/11/2026 (dự phòng 29/11) · S1D 0d · S2 22/11 30m mềm"
+        },
+        ck3_2026_12_20: {
+          flight_date: "2026-12-20",
+          stage_preset: "ck3_booting",
+          meta: "Lịch S1D/S2: CK3 20/12 (trùng S2C Δ=0d) + S2A 22/12 (+2d)"
+        },
+        ck4_2027_01_16: {
+          flight_date: "2027-01-16",
+          stage_preset: "ck4_ripening",
+          meta: "CK4 · 16/01/2027 (dự phòng 17/01) · S1D +1d · kẹp S2B 14/01 & S2C 19/01"
+        },
+        auto_exif: {
+          flight_date: "",
+          stage_preset: "ck3_booting",
+          meta: "Tự đọc ngày chụp (DateTimeOriginal) & GPS từ EXIF/XMP từng ảnh"
+        }
+      }
     };
 
     const M3M_BAND_SPECS = [
@@ -9242,6 +9321,7 @@ grass</textarea>
         flightPitch: null,
         flightYaw: null,
         focalLengthMm: null,
+        focalLength35mm: null,
         make: "",
         model: "",
         dateTime: "",
@@ -9286,7 +9366,7 @@ grass</textarea>
           return isFinite(v) ? v : null;
         }
         const lat = pickNum("GpsLatitude") !== null ? pickNum("GpsLatitude") : pickNum("GPSLatitude");
-        const lon = pickNum("GpsLongitude") !== null ? pickNum("GpsLongitude") : pickNum("GPSLongitude");
+        const lon = pickNum("GpsLongitude") !== null ? pickNum("GpsLongitude") : (pickNum("GpsLongtitude") !== null ? pickNum("GpsLongtitude") : pickNum("GPSLongitude"));
         if (lat !== null) meta.gpsLat = lat;
         if (lon !== null) meta.gpsLon = lon;
         const absA = pickNum("AbsoluteAltitude");
@@ -9351,6 +9431,9 @@ grass</textarea>
             } else if (tag === 0x920A && type === 5) {
               const fl = readRational(tiffStart + valOff, little);
               if (isFinite(fl) && fl > 0) meta.focalLengthMm = fl;
+            } else if (tag === 0xA405 && (type === 3 || type === 4)) {
+              const fl35 = type === 3 ? dv.getUint16(ePos + 8, little) : dv.getUint32(ePos + 8, little);
+              if (isFinite(fl35) && fl35 > 0) meta.focalLength35mm = fl35;
             }
           }
         }
@@ -10061,10 +10144,625 @@ grass</textarea>
       };
     }
 
+    const M3M_STAGE_PRESETS_M3M = {
+      ck3_booting: [0.085, 0.055, 0.230, 0.480],
+      ck4_ripening: [0.145, 0.140, 0.255, 0.330]
+    };
+
+    function onM3MCycleChange() {
+      const cycEl = document.getElementById("m3m-cycle-select");
+      const dateEl = document.getElementById("m3m-flight-date-input");
+      const presetEl = document.getElementById("m3m-stage-preset-select");
+      const metaEl = document.getElementById("m3m-s2-meta-line");
+      const cycId = cycEl ? cycEl.value : "ck3_2026_12_20";
+      const info = (virtualM3MState.flightSchedule && virtualM3MState.flightSchedule[cycId]) || null;
+      if (info) {
+        if (dateEl && info.flight_date) dateEl.value = info.flight_date;
+        if (presetEl && info.stage_preset) presetEl.value = info.stage_preset;
+        if (metaEl && info.meta) metaEl.textContent = info.meta;
+      }
+    }
+
+    async function loadM3MFlightSchedule() {
+      try {
+        const res = await fetch("/api/spectral/schedule");
+        if (!res.ok) return;
+        const data = await res.json();
+        if (data && Array.isArray(data.cycles)) {
+          data.cycles.forEach(function(c) {
+            if (!c || !c.id) return;
+            virtualM3MState.flightSchedule[c.id] = {
+              flight_date: c.flight_date || "",
+              stage_preset: c.stage_preset || "none",
+              meta: (c.label || c.id) + " · " + (c.s1d_note || "") + " · " + (c.s2_note || "")
+            };
+          });
+        }
+      } catch (_e) {}
+    }
+    loadM3MFlightSchedule();
+
+    function updateM3MS2StatusBadge(anchorInfo) {
+      const el = document.getElementById("m3m-s2-status-badge");
+      if (!el) return;
+      if (!anchorInfo || !anchorInfo.mode || anchorInfo.mode === "none") {
+        el.textContent = (anchorInfo && anchorInfo.enabled === false) ? "Tắt (AI thô)" : "AI thô";
+        el.style.color = "#475569";
+        return;
+      }
+      if (anchorInfo.mode === "s2_10m_smooth") {
+        const dt = anchorInfo.sceneDate ? (" " + anchorInfo.sceneDate) : "";
+        el.textContent = "S2 10m Trơn" + dt;
+        el.style.color = "#007a52";
+      } else if (anchorInfo.mode === "s2_30m_soft") {
+        const dt = anchorInfo.sceneDate ? (" " + anchorInfo.sceneDate) : "";
+        el.textContent = "S2 30m Mềm" + dt;
+        el.style.color = "#0b7290";
+      } else if (anchorInfo.mode === "stage_preset_fallback") {
+        el.textContent = "Dự phòng " + (anchorInfo.stagePreset === "ck4_ripening" ? "CK4" : "CK3");
+        el.style.color = "#b45309";
+      } else {
+        el.textContent = String(anchorInfo.mode);
+        el.style.color = "#0e7490";
+      }
+    }
+
+    function extractExifIsoDate(exifMeta) {
+      if (!exifMeta || !exifMeta.dateTime) return "";
+      const m = String(exifMeta.dateTime).match(/(\\d{4})[:\\-/](\\d{2})[:\\-/](\\d{2})/);
+      return m ? (m[1] + "-" + m[2] + "-" + m[3]) : "";
+    }
+
+    function getM3MS2AnchorConfig(exifMeta) {
+      const enEl = document.getElementById("m3m-s2-enable-chk");
+      const cycEl = document.getElementById("m3m-cycle-select");
+      const dateEl = document.getElementById("m3m-flight-date-input");
+      const scEl = document.getElementById("m3m-s2-scale-select");
+      const preEl = document.getElementById("m3m-stage-preset-select");
+      const enabled = enEl ? Boolean(enEl.checked) : true;
+      const cycleId = cycEl ? cycEl.value : "ck3_2026_12_20";
+      let flightDate = (cycleId === "auto_exif")
+        ? (extractExifIsoDate(exifMeta) || (dateEl ? dateEl.value : ""))
+        : ((dateEl && dateEl.value) || extractExifIsoDate(exifMeta) || "2026-12-20");
+      return {
+        enabled: enabled,
+        cycleId: cycleId,
+        flightDate: flightDate,
+        scaleMode: scEl ? scEl.value : "m3m",
+        stagePreset: preEl ? preEl.value : "ck3_booting",
+        forceMode: enabled ? "auto" : "none"
+      };
+    }
+
+    function wgs84ToUtmJS(latDeg, lonDeg, forcedZone) {
+      const a = 6378137.0;
+      const e2 = 0.0066943799901413165;
+      const ep2 = e2 / (1.0 - e2);
+      const k0 = 0.9996;
+      const zone = forcedZone || (Math.floor((lonDeg + 180.0) / 6.0) + 1);
+      const lat = latDeg * (Math.PI / 180.0);
+      const lon = lonDeg * (Math.PI / 180.0);
+      const lon0 = (((zone - 1) * 6.0) - 180.0 + 3.0) * (Math.PI / 180.0);
+      const sinLat = Math.sin(lat);
+      const cosLat = Math.cos(lat);
+      const tanLat = Math.tan(lat);
+      const N = a / Math.sqrt(1.0 - e2 * sinLat * sinLat);
+      const T = tanLat * tanLat;
+      const C = ep2 * cosLat * cosLat;
+      const A = cosLat * (lon - lon0);
+      const e4 = e2 * e2;
+      const e6 = e4 * e2;
+      const M = a * (
+        (1.0 - e2 / 4.0 - 3.0 * e4 / 64.0 - 5.0 * e6 / 256.0) * lat -
+        (3.0 * e2 / 8.0 + 3.0 * e4 / 32.0 + 45.0 * e6 / 1024.0) * Math.sin(2.0 * lat) +
+        (15.0 * e4 / 256.0 + 45.0 * e6 / 1024.0) * Math.sin(4.0 * lat) -
+        (35.0 * e6 / 3072.0) * Math.sin(6.0 * lat)
+      );
+      const A2 = A * A, A3 = A2 * A, A4 = A2 * A2, A5 = A4 * A, A6 = A4 * A2;
+      const easting = k0 * N * (
+        A + ((1.0 - T + C) * A3) / 6.0 +
+        ((5.0 - 18.0 * T + T * T + 72.0 * C - 58.0 * ep2) * A5) / 120.0
+      ) + 500000.0;
+      let northing = k0 * (
+        M + N * tanLat * (
+          A2 / 2.0 +
+          ((5.0 - T + 9.0 * C + 4.0 * C * C) * A4) / 24.0 +
+          ((61.0 - 58.0 * T + T * T + 600.0 * C - 330.0 * ep2) * A6) / 720.0
+        )
+      );
+      if (latDeg < 0) northing += 10000000.0;
+      return { easting: easting, northing: northing, zone: zone, hemisphere: latDeg >= 0 ? "N" : "S" };
+    }
+
+    function estimateFrameGsdMJS(exifMeta, w, h) {
+      const relAlt = (exifMeta && typeof exifMeta.relAlt === "number" && exifMeta.relAlt > 1.0)
+        ? exifMeta.relAlt
+        : null;
+      if (relAlt === null) return 0.025;
+      const fl35 = (exifMeta && typeof exifMeta.focalLength35mm === "number" && exifMeta.focalLength35mm > 1.0)
+        ? exifMeta.focalLength35mm
+        : 24.0;
+      const gsd = (relAlt * 36.0) / (fl35 * Math.max(1, w));
+      return Math.max(0.005, Math.min(0.50, gsd));
+    }
+
+    function decodeBase64ToUint8(b64) {
+      const bin = atob(b64);
+      const u8 = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+      return u8;
+    }
+
+    function decodeBase64ToFloat32(b64) {
+      const u8 = decodeBase64ToUint8(b64);
+      const buf = u8.buffer.slice(u8.byteOffset, u8.byteOffset + u8.byteLength);
+      return new Float32Array(buf);
+    }
+
+    function boxBlur3x3S2GridJS(bandsF32, H, W) {
+      const out = new Float32Array(H * W * 4);
+      for (let y = 0; y < H; y++) {
+        for (let x = 0; x < W; x++) {
+          let s0 = 0, s1 = 0, s2 = 0, s3 = 0;
+          for (let dy = -1; dy <= 1; dy++) {
+            const yy = Math.max(0, Math.min(H - 1, y + dy));
+            for (let dx = -1; dx <= 1; dx++) {
+              const xx = Math.max(0, Math.min(W - 1, x + dx));
+              const si = (yy * W + xx) * 4;
+              s0 += bandsF32[si];
+              s1 += bandsF32[si + 1];
+              s2 += bandsF32[si + 2];
+              s3 += bandsF32[si + 3];
+            }
+          }
+          const di = (y * W + x) * 4;
+          out[di] = s0 / 9.0;
+          out[di + 1] = s1 / 9.0;
+          out[di + 2] = s2 / 9.0;
+          out[di + 3] = s3 / 9.0;
+        }
+      }
+      return out;
+    }
+
+    function fillRatioHolesJS(ratio4, hasCell, H, W) {
+      const N = H * W;
+      let sum0 = 0, sum1 = 0, sum2 = 0, sum3 = 0, cnt = 0;
+      for (let i = 0; i < N; i++) {
+        if (hasCell[i]) {
+          const j = i * 4;
+          sum0 += ratio4[j]; sum1 += ratio4[j + 1]; sum2 += ratio4[j + 2]; sum3 += ratio4[j + 3];
+          cnt++;
+        }
+      }
+      if (!cnt) return;
+      const m0 = sum0 / cnt, m1 = sum1 / cnt, m2 = sum2 / cnt, m3 = sum3 / cnt;
+      for (let i = 0; i < N; i++) {
+        if (!hasCell[i]) {
+          const j = i * 4;
+          ratio4[j] = m0; ratio4[j + 1] = m1; ratio4[j + 2] = m2; ratio4[j + 3] = m3;
+        }
+      }
+      // Smooth filled-only neighbors twice so edges transition seamlessly
+      const tmp = new Float32Array(ratio4.length);
+      for (let pass = 0; pass < 3; pass++) {
+        tmp.set(ratio4);
+        for (let y = 0; y < H; y++) {
+          for (let x = 0; x < W; x++) {
+            const idx = y * W + x;
+            if (hasCell[idx]) continue;
+            let a0 = 0, a1 = 0, a2 = 0, a3 = 0;
+            for (let dy = -1; dy <= 1; dy++) {
+              const yy = Math.max(0, Math.min(H - 1, y + dy));
+              for (let dx = -1; dx <= 1; dx++) {
+                const xx = Math.max(0, Math.min(W - 1, x + dx));
+                const k = (yy * W + xx) * 4;
+                a0 += tmp[k]; a1 += tmp[k + 1]; a2 += tmp[k + 2]; a3 += tmp[k + 3];
+              }
+            }
+            const dst = idx * 4;
+            ratio4[dst] = a0 / 9.0;
+            ratio4[dst + 1] = a1 / 9.0;
+            ratio4[dst + 2] = a2 / 9.0;
+            ratio4[dst + 3] = a3 / 9.0;
+          }
+        }
+      }
+    }
+
+    function sampleBilinear4JS(arr4, W, H, fx, fy) {
+      const cx = Math.max(0, Math.min(W - 1.0001, fx));
+      const cy = Math.max(0, Math.min(H - 1.0001, fy));
+      const x0 = Math.floor(cx);
+      const y0 = Math.floor(cy);
+      const x1 = Math.min(W - 1, x0 + 1);
+      const y1 = Math.min(H - 1, y0 + 1);
+      const wx = cx - x0;
+      const wy = cy - y0;
+      const i00 = (y0 * W + x0) * 4;
+      const i10 = (y0 * W + x1) * 4;
+      const i01 = (y1 * W + x0) * 4;
+      const i11 = (y1 * W + x1) * 4;
+      const w00 = (1.0 - wx) * (1.0 - wy);
+      const w10 = wx * (1.0 - wy);
+      const w01 = (1.0 - wx) * wy;
+      const w11 = wx * wy;
+      return [
+        arr4[i00] * w00 + arr4[i10] * w10 + arr4[i01] * w01 + arr4[i11] * w11,
+        arr4[i00 + 1] * w00 + arr4[i10 + 1] * w10 + arr4[i01 + 1] * w01 + arr4[i11 + 1] * w11,
+        arr4[i00 + 2] * w00 + arr4[i10 + 2] * w10 + arr4[i01 + 2] * w01 + arr4[i11 + 2] * w11,
+        arr4[i00 + 3] * w00 + arr4[i10 + 3] * w10 + arr4[i01 + 3] * w01 + arr4[i11 + 3] * w11
+      ];
+    }
+
+    function applyStagePresetFallbackJS(gBand, rBand, reBand, nirBand, stagePreset, scaleMode) {
+      const key = String(stagePreset || "none").toLowerCase();
+      const targetRaw = M3M_STAGE_PRESETS_M3M[key];
+      if (!targetRaw) return { applied: false, mode: "none" };
+      const sc = scaleMode === "boa" ? (1.0 / 1.35) : 1.0;
+      const target = [targetRaw[0] * sc, targetRaw[1] * sc, targetRaw[2] * sc, targetRaw[3] * sc];
+      const n = gBand.length;
+      const ndviStart = key === "ck4_ripening" ? 0.10 : 0.20;
+      const step = Math.max(1, Math.floor(n / 16384));
+      const sg = [], sr = [], sre = [], snir = [];
+      for (let i = 0; i < n; i += step) {
+        const rv = rBand[i], nv = nirBand[i];
+        const nd = (nv - rv) / (nv + rv + 1e-6);
+        const wSoft = Math.max(0, Math.min(1, (nd - ndviStart) / 0.25));
+        if (wSoft > 0.55) {
+          sg.push(gBand[i]); sr.push(rv); sre.push(reBand[i]); snir.push(nv);
+        }
+      }
+      if (sg.length < 24) return { applied: false, mode: "stage_preset_fallback" };
+      const med = function(arr) {
+        arr.sort(function(a, b) { return a - b; });
+        return arr[Math.floor(arr.length * 0.5)];
+      };
+      const curMed = [med(sg), med(sr), med(sre), med(snir)];
+      const ratios = [
+        Math.max(0.45, Math.min(2.20, target[0] / Math.max(0.02, curMed[0]))),
+        Math.max(0.45, Math.min(2.20, target[1] / Math.max(0.02, curMed[1]))),
+        Math.max(0.45, Math.min(2.20, target[2] / Math.max(0.02, curMed[2]))),
+        Math.max(0.45, Math.min(2.20, target[3] / Math.max(0.02, curMed[3])))
+      ];
+      for (let i = 0; i < n; i++) {
+        const rv = rBand[i], nv = nirBand[i];
+        const nd = (nv - rv) / (nv + rv + 1e-6);
+        const wSoft = Math.max(0, Math.min(1, (nd - ndviStart) / 0.25));
+        if (wSoft <= 0) continue;
+        gBand[i] = Math.max(0, Math.min(1, gBand[i] * (1.0 + wSoft * (ratios[0] - 1.0))));
+        rBand[i] = Math.max(0, Math.min(1, rv * (1.0 + wSoft * (ratios[1] - 1.0))));
+        reBand[i] = Math.max(0, Math.min(1, reBand[i] * (1.0 + wSoft * (ratios[2] - 1.0))));
+        nirBand[i] = Math.max(0, Math.min(1, nv * (1.0 + wSoft * (ratios[3] - 1.0))));
+      }
+      return { applied: true, mode: "stage_preset_fallback", stagePreset: key, ratios: ratios };
+    }
+
+    function applySmoothRatioAnchorJS(gBand, rBand, reBand, nirBand, w, h, exifMeta, anchorResp, cfg) {
+      const strat = (anchorResp && anchorResp.strategy) || { mode: "none", block_m: 10, blend: 0, iters: 0, reason: "" };
+      if (!cfg || !cfg.enabled || strat.mode === "none") {
+        return {
+          enabled: cfg ? cfg.enabled : false,
+          mode: "none",
+          sceneDate: (anchorResp && anchorResp.scene_date) || "",
+          dayDiff: anchorResp ? anchorResp.day_diff : null,
+          clearPct: anchorResp ? (anchorResp.clear_pct || 0) : 0,
+          stagePreset: cfg ? cfg.stagePreset : "none",
+          reason: strat.reason || "Tắt neo"
+        };
+      }
+      if (strat.mode === "stage_preset_fallback" || !anchorResp || !anchorResp.available || !anchorResp.grid) {
+        const fb = applyStagePresetFallbackJS(
+          gBand, rBand, reBand, nirBand,
+          (cfg && cfg.stagePreset) || (anchorResp && anchorResp.stage_preset) || "ck3_booting",
+          (cfg && cfg.scaleMode) || (anchorResp && anchorResp.scale_mode) || "m3m"
+        );
+        return {
+          enabled: true,
+          mode: fb.applied ? "stage_preset_fallback" : "none",
+          sceneDate: (anchorResp && anchorResp.scene_date) || "",
+          dayDiff: anchorResp ? anchorResp.day_diff : null,
+          clearPct: anchorResp ? (anchorResp.clear_pct || 0) : 0,
+          stagePreset: cfg.stagePreset,
+          reason: strat.reason || "Dự phòng CK3/CK4"
+        };
+      }
+
+      const grid = anchorResp.grid;
+      const Wg = grid.width;
+      const Hg = grid.height;
+      const Ng = Wg * Hg;
+      if (!grid._decodedBandsF32) {
+        grid._decodedBandsF32 = decodeBase64ToFloat32(grid.bands_f32_b64);
+      }
+      let anchorBands = grid._decodedBandsF32;
+      if ((strat.block_m || 10) > (grid.res_m || 10) * 1.5) {
+        if (!grid._blurredBands30mF32) {
+          grid._blurredBands30mF32 = boxBlur3x3S2GridJS(anchorBands, Hg, Wg);
+        }
+        anchorBands = grid._blurredBands30mF32;
+      }
+
+      let cx, cy;
+      if (exifMeta && typeof exifMeta.gpsLat === "number" && typeof exifMeta.gpsLon === "number") {
+        const utm = wgs84ToUtmJS(exifMeta.gpsLat, exifMeta.gpsLon, grid.utm_zone);
+        cx = utm.easting;
+        cy = utm.northing;
+      } else {
+        cx = grid.x0 + Wg * (grid.res_m || 10.0) * 0.5;
+        cy = grid.y1 - Hg * (grid.res_m || 10.0) * 0.5;
+      }
+      const yawDeg = (exifMeta && typeof exifMeta.gimbalYaw === "number")
+        ? exifMeta.gimbalYaw
+        : ((exifMeta && typeof exifMeta.flightYaw === "number") ? exifMeta.flightYaw : 0.0);
+      const yaw = yawDeg * (Math.PI / 180.0);
+      const cosY = Math.cos(yaw);
+      const sinY = Math.sin(yaw);
+      const gsdM = estimateFrameGsdMJS(exifMeta, w, h);
+      const invRes = 1.0 / (grid.res_m || 10.0);
+
+      // Linear affine step from pixel (x, y) -> grid coords (gx, gy)
+      const dgxx = gsdM * cosY * invRes;
+      const dgxy = -gsdM * sinY * invRes;
+      const gx0 = (cx - 0.5 * w * gsdM * cosY + 0.5 * h * gsdM * sinY - grid.x0) * invRes;
+      const dgyx = gsdM * sinY * invRes;
+      const dgyy = gsdM * cosY * invRes;
+      const gy0 = (grid.y1 - (cy + 0.5 * w * gsdM * sinY + 0.5 * h * gsdM * cosY)) * invRes;
+
+      const totalRatio = new Float32Array(Ng * 4);
+      totalRatio.fill(1.0);
+      const iters = Math.max(1, Math.min(3, strat.iters || 2));
+      const blend = Math.max(0.0, Math.min(1.0, typeof strat.blend === "number" ? strat.blend : 1.0));
+      const stridePx = (w * h > 1500000) ? 2 : 1;
+      const minPxPerCell = stridePx > 1 ? 6 : 16;
+      const eps = 0.015;
+
+      const acc = new Float64Array(Ng * 4);
+      const cnt = new Int32Array(Ng);
+      const stepRatio = new Float32Array(Ng * 4);
+      const hasCell = new Uint8Array(Ng);
+      let anyMatched = false;
+
+      for (let it = 0; it < iters; it++) {
+        acc.fill(0);
+        cnt.fill(0);
+        for (let y = 0; y < h; y += stridePx) {
+          const rowBase = y * w;
+          let gx = gx0 + dgxy * y;
+          let gy = gy0 + dgyy * y;
+          const stepX = dgxx * stridePx;
+          const stepY = dgyx * stridePx;
+          for (let x = 0; x < w; x += stridePx) {
+            if (gx >= 0 && gx < Wg && gy >= 0 && gy < Hg) {
+              const col = Math.floor(gx);
+              const row = Math.floor(gy);
+              const ci = row * Wg + col;
+              const pi = rowBase + x;
+              let gv = gBand[pi], rv = rBand[pi], rev = reBand[pi], nv = nirBand[pi];
+              if (it > 0) {
+                const pr = sampleBilinear4JS(totalRatio, Wg, Hg, gx - 0.5, gy - 0.5);
+                gv = Math.min(1.0, gv * pr[0]);
+                rv = Math.min(1.0, rv * pr[1]);
+                rev = Math.min(1.0, rev * pr[2]);
+                nv = Math.min(1.0, nv * pr[3]);
+              }
+              const ci4 = ci * 4;
+              acc[ci4] += gv;
+              acc[ci4 + 1] += rv;
+              acc[ci4 + 2] += rev;
+              acc[ci4 + 3] += nv;
+              cnt[ci] += 1;
+            }
+            gx += stepX;
+            gy += stepY;
+          }
+        }
+
+        let matchedNow = 0;
+        hasCell.fill(0);
+        for (let ci = 0; ci < Ng; ci++) {
+          if (cnt[ci] >= minPxPerCell) {
+            hasCell[ci] = 1;
+            matchedNow++;
+            const invC = 1.0 / cnt[ci];
+            const ci4 = ci * 4;
+            for (let b = 0; b < 4; b++) {
+              const p10 = acc[ci4 + b] * invC;
+              let r = (anchorBands[ci4 + b] + eps) / (p10 + eps);
+              r = Math.max(0.35, Math.min(2.80, r));
+              stepRatio[ci4 + b] = r;
+            }
+          }
+        }
+        if (!matchedNow) break;
+        anyMatched = true;
+        fillRatioHolesJS(stepRatio, hasCell, Hg, Wg);
+        for (let j = 0; j < Ng * 4; j++) {
+          const blended = 1.0 + blend * (stepRatio[j] - 1.0);
+          totalRatio[j] = Math.max(0.30, Math.min(3.20, totalRatio[j] * blended));
+        }
+      }
+
+      if (!anyMatched) {
+        return {
+          enabled: true,
+          mode: "none",
+          sceneDate: anchorResp.scene_date || "",
+          dayDiff: anchorResp.day_diff,
+          clearPct: anchorResp.clear_pct || 0,
+          stagePreset: cfg.stagePreset,
+          reason: "Khung hình nằm ngoài lưới S2"
+        };
+      }
+
+      for (let y = 0; y < h; y++) {
+        const rowBase = y * w;
+        let gx = gx0 + dgxy * y;
+        let gy = gy0 + dgyy * y;
+        for (let x = 0; x < w; x++) {
+          const g = sampleBilinear4JS(totalRatio, Wg, Hg, gx - 0.5, gy - 0.5);
+          const pi = rowBase + x;
+          gBand[pi] = Math.max(0.0, Math.min(1.0, gBand[pi] * g[0]));
+          rBand[pi] = Math.max(0.0, Math.min(1.0, rBand[pi] * g[1]));
+          reBand[pi] = Math.max(0.0, Math.min(1.0, reBand[pi] * g[2]));
+          nirBand[pi] = Math.max(0.0, Math.min(1.0, nirBand[pi] * g[3]));
+          gx += dgxx;
+          gy += dgyx;
+        }
+      }
+
+      return {
+        enabled: true,
+        mode: strat.mode,
+        sceneDate: anchorResp.scene_date || "",
+        dayDiff: anchorResp.day_diff,
+        clearPct: anchorResp.clear_pct || 0,
+        stagePreset: cfg.stagePreset,
+        reason: strat.reason || ""
+      };
+    }
+
+    async function fetchWithOptionalSessionToken(url, fetchOpts) {
+      let res = await fetch(url, fetchOpts);
+      if (res.status === 403 && (!fetchOpts || !fetchOpts._retriedToken)) {
+        try {
+          const stRes = await fetch("/api/state");
+          if (stRes.ok) {
+            const st = await stRes.json();
+            if (st && st.token) {
+              const nextOpts = Object.assign({}, fetchOpts || {});
+              nextOpts._retriedToken = true;
+              nextOpts.headers = Object.assign({}, nextOpts.headers || {}, { "X-Session-Token": st.token });
+              res = await fetch(url, nextOpts);
+            }
+          }
+        } catch (_e) {}
+      }
+      return res;
+    }
+
+    async function fetchOrGetS2AnchorJS(cfg, bbox) {
+      if (!cfg || !cfg.enabled) {
+        return { available: false, strategy: { mode: "none", reason: "disabled" }, grid: null };
+      }
+      const bArr = Array.isArray(bbox) && bbox.length === 4 ? bbox : [105.7640, 9.4038, 105.7698, 9.4102];
+      const key = [
+        bArr.map(function(v) { return Number(v).toFixed(3); }).join(","),
+        cfg.flightDate || "",
+        cfg.scaleMode || "m3m",
+        cfg.stagePreset || "none"
+      ].join("|");
+      if (virtualM3MState.s2AnchorCache[key]) {
+        return virtualM3MState.s2AnchorCache[key];
+      }
+      try {
+        const res = await fetchWithOptionalSessionToken("/api/spectral/s2-anchor", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            bbox: bArr,
+            flight_date: cfg.flightDate,
+            cycle_id: cfg.cycleId,
+            scale_mode: cfg.scaleMode,
+            stage_preset: cfg.stagePreset,
+            force_mode: cfg.forceMode
+          })
+        });
+        if (res.ok) {
+          const data = await res.json();
+          if (data && data.strategy) {
+            virtualM3MState.s2AnchorCache[key] = data;
+            return data;
+          }
+        }
+      } catch (_err) {}
+      return {
+        status: "ok",
+        available: false,
+        strategy: {
+          mode: (cfg.stagePreset && cfg.stagePreset !== "none") ? "stage_preset_fallback" : "none",
+          block_m: 0,
+          blend: 1.0,
+          iters: 1,
+          reason: "Client offline fallback"
+        },
+        scene_date: "",
+        flight_date: cfg.flightDate || "",
+        day_diff: null,
+        clear_pct: 0,
+        scale_mode: cfg.scaleMode,
+        stage_preset: cfg.stagePreset,
+        grid: null
+      };
+    }
+
+    async function handleM3MAnchorOrthoUpload(event) {
+      const inputEl = event && event.target;
+      const file = inputEl && inputEl.files && inputEl.files[0];
+      if (!file) return;
+      const boxEl = document.getElementById("m3m-ortho-result-box");
+      const btnEl = document.getElementById("btn-m3m-anchor-ortho");
+      const cfg = getM3MS2AnchorConfig(virtualM3MState.currentExifMeta);
+      if (boxEl) {
+        boxEl.style.display = "block";
+        boxEl.textContent = "⏳ Đang gửi " + file.name + " (" + (file.size / (1024 * 1024)).toFixed(1) + " MB) để neo phổ Sentinel-2...";
+      }
+      if (btnEl) btnEl.disabled = true;
+      try {
+        const qs = new URLSearchParams({
+          flight_date: cfg.flightDate || "2026-12-20",
+          scale_mode: cfg.scaleMode || "m3m",
+          stage_preset: cfg.stagePreset || "ck3_booting",
+          force_mode: cfg.enabled ? "auto" : "none",
+          export_vis: "true"
+        });
+        const res = await fetchWithOptionalSessionToken("/api/spectral/anchor-ortho?" + qs.toString(), {
+          method: "POST",
+          headers: { "Content-Type": "application/octet-stream" },
+          body: file
+        });
+        const data = await res.json().catch(function() { return {}; });
+        if (!res.ok || data.status !== "ok") {
+          const msg = (data && data.error) ? data.error : ("HTTP " + res.status);
+          if (boxEl) boxEl.textContent = "⚠️ " + msg;
+          return;
+        }
+        const rep = data.report || {};
+        const vm = rep.vi_means || {};
+        const dl = data.download_urls || {};
+        const linkList = [];
+        if (dl.ortho) linkList.push('<a href="' + dl.ortho + '" download style="color:#0e7490;font-weight:700;text-decoration:underline;">📥 4-Band .TIF</a>');
+        ["NDVI", "NDRE", "GNDVI", "OSAVI"].forEach(function(k) {
+          if (dl[k]) linkList.push('<a href="' + dl[k] + '" download style="color:#007a52;font-weight:600;text-decoration:underline;">' + k + '</a>');
+        });
+        if (dl.report) linkList.push('<a href="' + dl.report + '" target="_blank" style="color:#334155;text-decoration:underline;">JSON</a>');
+        if (boxEl) {
+          boxEl.innerHTML =
+            '<div><strong>✅ ' + (rep.anchor_mode || "ok") + '</strong> · seam <strong>' + (rep.seam_ratio_10m || 1.0) + '×</strong>' +
+            (rep.s2_scene_date ? (' · S2 ' + rep.s2_scene_date) : '') + '</div>' +
+            '<div>NDVI <strong>' + (vm.NDVI !== undefined ? vm.NDVI : "—") + '</strong> · NDRE <strong>' + (vm.NDRE !== undefined ? vm.NDRE : "—") +
+            '</strong> · GNDVI <strong>' + (vm.GNDVI !== undefined ? vm.GNDVI : "—") + '</strong> · OSAVI <strong>' + (vm.OSAVI !== undefined ? vm.OSAVI : "—") + '</strong></div>' +
+            '<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:3px;">' + linkList.join(" ") + '</div>';
+        }
+        updateM3MS2StatusBadge({
+          enabled: cfg.enabled,
+          mode: rep.anchor_mode || "none",
+          sceneDate: rep.s2_scene_date || "",
+          stagePreset: cfg.stagePreset
+        });
+      } catch (err) {
+        if (boxEl) boxEl.textContent = "❌ Lỗi neo Orthomosaic: " + (err && err.message ? err.message : String(err));
+      } finally {
+        if (btnEl) btnEl.disabled = false;
+        if (inputEl) inputEl.value = "";
+      }
+    }
+
     function computeDetailedSpectralStats(bands, indices, exifMeta) {
       const ndviDist = computeDistributionSummary(indices.ndvi);
       const ndreDist = computeDistributionSummary(indices.ndre);
       const gndviDist = computeDistributionSummary(indices.gndvi);
+      const osaviDist = indices.osavi ? computeDistributionSummary(indices.osavi) : { mean: 0, std: 0 };
       const ndviRng = computePercentileRange(indices.ndvi, 0.02, 0.98);
       const ndreRng = computePercentileRange(indices.ndre, 0.02, 0.98);
       const gndviRng = computePercentileRange(indices.gndvi, 0.02, 0.98);
@@ -10086,6 +10784,7 @@ grass</textarea>
         ndreP90: ndreDist.p90,
         gndviMean: gndviDist.mean,
         gndviStd: gndviDist.std,
+        osaviMean: osaviDist.mean,
         vegCoverPct: n ? (vegCount * 100.0) / n : 0,
         gMean: arrayMean(bands.g),
         rMean: arrayMean(bands.r),
@@ -10244,6 +10943,7 @@ grass</textarea>
       const ndviArr = new Float32Array(nPix);
       const ndreArr = new Float32Array(nPix);
       const gndviArr = new Float32Array(nPix);
+      const osaviArr = new Float32Array(nPix);
 
       for (let y = 0; y < h; y++) {
         const srcRow = y * wp;
@@ -10252,25 +10952,52 @@ grass</textarea>
           const sIdx = srcRow + x;
           const dIdx = dstRow + x;
           const invW = 1.0 / Math.max(1e-6, weightMap[sIdx]);
-          const gv = Math.max(0, Math.min(1, accumG[sIdx] * invW));
-          const rv = Math.max(0, Math.min(1, accumR[sIdx] * invW));
-          const rev = Math.max(0, Math.min(1, accumRE[sIdx] * invW));
-          const nirv = Math.max(0, Math.min(1, accumNIR[sIdx] * invW));
-          gBand[dIdx] = gv;
-          rBand[dIdx] = rv;
-          reBand[dIdx] = rev;
-          nirBand[dIdx] = nirv;
-          ndviArr[dIdx] = (nirv - rv) / (nirv + rv + 1e-5);
-          ndreArr[dIdx] = (nirv - rev) / (nirv + rev + 1e-5);
-          gndviArr[dIdx] = (nirv - gv) / (nirv + gv + 1e-5);
+          gBand[dIdx] = Math.max(0, Math.min(1, accumG[sIdx] * invW));
+          rBand[dIdx] = Math.max(0, Math.min(1, accumR[sIdx] * invW));
+          reBand[dIdx] = Math.max(0, Math.min(1, accumRE[sIdx] * invW));
+          nirBand[dIdx] = Math.max(0, Math.min(1, accumNIR[sIdx] * invW));
         }
+      }
+
+      let anchorInfo = {
+        enabled: false,
+        mode: "none",
+        sceneDate: "",
+        dayDiff: null,
+        clearPct: 0,
+        stagePreset: "none",
+        reason: "AI thô"
+      };
+      if (opts.s2AnchorConfig && opts.s2AnchorConfig.enabled) {
+        anchorInfo = applySmoothRatioAnchorJS(
+          gBand, rBand, reBand, nirBand, w, h,
+          opts.exifMeta || null,
+          opts.s2AnchorResp || null,
+          opts.s2AnchorConfig
+        );
+      }
+
+      for (let dIdx = 0; dIdx < nPix; dIdx++) {
+        const gv = gBand[dIdx];
+        const rv = rBand[dIdx];
+        const rev = reBand[dIdx];
+        const nirv = nirBand[dIdx];
+        ndviArr[dIdx] = (nirv - rv) / (nirv + rv + 1e-5);
+        ndreArr[dIdx] = (nirv - rev) / (nirv + rev + 1e-5);
+        gndviArr[dIdx] = (nirv - gv) / (nirv + gv + 1e-5);
+        osaviArr[dIdx] = 1.16 * (nirv - rv) / (nirv + rv + 0.16);
       }
 
       const totalElapsedMs = Math.round(performance.now() - tAll0);
       const avgTileMs = Number((tileTimeSumMs / Math.max(1, totalTiles)).toFixed(1));
       const bands = { g: gBand, r: rBand, re: reBand, nir: nirBand };
-      const indices = { ndvi: ndviArr, ndre: ndreArr, gndvi: gndviArr };
+      const indices = { ndvi: ndviArr, ndre: ndreArr, gndvi: gndviArr, osavi: osaviArr };
       const stats = computeDetailedSpectralStats(bands, indices, opts.exifMeta || null);
+      stats.anchorMode = anchorInfo.mode;
+      stats.s2SceneDate = anchorInfo.sceneDate || "";
+      stats.s2DayDiff = anchorInfo.dayDiff;
+      stats.s2ClearPct = anchorInfo.clearPct || 0;
+      virtualM3MState.lastAnchorInfo = anchorInfo;
 
       const canvases = opts.buildPreviewCanvases === false ? null : {
         rgb: makePreviewRgbCanvas(srcCan, 1280),
@@ -10297,6 +11024,7 @@ grass</textarea>
         totalElapsedMs: totalElapsedMs,
         avgTileMs: avgTileMs,
         totalTiles: totalTiles,
+        anchorInfo: anchorInfo,
         bands: bands,
         indices: indices,
         stats: stats,
@@ -10306,6 +11034,7 @@ grass</textarea>
 
     function recordBatchStatRow(res, companionCount) {
       const s = res.stats;
+      const anc = res.anchorInfo || {};
       const row = {
         fileName: res.fileName || res.label,
         stem: res.stem || "Virtual_M3M",
@@ -10330,8 +11059,13 @@ grass</textarea>
         ndreStd: s.ndreStd,
         ndreP50: s.ndreP50,
         gndviMean: s.gndviMean,
+        osaviMean: s.osaviMean || 0,
         vegCoverPct: s.vegCoverPct,
-        elapsedSec: Number((res.totalElapsedMs / 1000).toFixed(2))
+        elapsedSec: Number((res.totalElapsedMs / 1000).toFixed(2)),
+        anchorMode: s.anchorMode || anc.mode || "none",
+        s2SceneDate: s.s2SceneDate || anc.sceneDate || "",
+        s2DayDiff: (typeof s.s2DayDiff === "number") ? s.s2DayDiff : anc.dayDiff,
+        s2ClearPct: (typeof s.s2ClearPct === "number") ? s.s2ClearPct : (anc.clearPct || 0)
       };
       const idx = virtualM3MState.batchResults.findIndex(function(r) { return r.fileName === row.fileName; });
       if (idx >= 0) virtualM3MState.batchResults[idx] = row;
@@ -10345,7 +11079,8 @@ grass</textarea>
       statsEl.innerHTML =
         "NDVI: <strong>" + stats.ndviMean.toFixed(3) + "</strong>±" + (stats.ndviStd || 0).toFixed(2) +
         " · NDRE: <strong>" + stats.ndreMean.toFixed(3) +
-        "</strong> · Phủ lúa: <strong>" + (stats.vegCoverPct || 0).toFixed(1) + "%</strong>";
+        "</strong> · OSAVI: <strong>" + (stats.osaviMean || 0).toFixed(3) +
+        "</strong> · Lúa: <strong>" + (stats.vegCoverPct || 0).toFixed(1) + "%</strong>";
     }
 
     async function runVirtualM3MWebGPUInference() {
@@ -10378,6 +11113,16 @@ grass</textarea>
         const rawName = (activeBatchItem && activeBatchItem.name) || gridState.userFileName || srcInfo.label;
         const stem = String(rawName).replace(/\\.[^.]+$/, "").replace(/[^a-zA-Z0-9._-]/g, "_") || "Virtual_M3M";
 
+        const s2Cfg = getM3MS2AnchorConfig(exifMeta);
+        let s2Resp = null;
+        if (s2Cfg.enabled) {
+          updateVirtualM3MStatusUI("🛰️ Đang lấy mốc Sentinel-2 L2A (" + s2Cfg.flightDate + ")...", 12);
+          const bbox = (exifMeta && typeof exifMeta.gpsLat === "number" && typeof exifMeta.gpsLon === "number")
+            ? [exifMeta.gpsLon, exifMeta.gpsLat, exifMeta.gpsLon, exifMeta.gpsLat]
+            : null;
+          s2Resp = await fetchOrGetS2AnchorJS(s2Cfg, bbox);
+        }
+
         const result = await runVirtualM3MOnCanvas(srcInfo.canvas, {
           scope: srcInfo.scope,
           label: srcInfo.label,
@@ -10385,6 +11130,8 @@ grass</textarea>
           fileName: rawName,
           exifMeta: exifMeta,
           doCalibrate: doCalibrate,
+          s2AnchorConfig: s2Cfg,
+          s2AnchorResp: s2Resp,
           buildPreviewCanvases: true,
           onTileProgress: function(doneTiles, totalTiles, avgMs) {
             const pct = 25 + Math.round((doneTiles / totalTiles) * 70);
@@ -10404,9 +11151,13 @@ grass</textarea>
         }
         recordBatchStatRow(result, activeBatchItem ? activeBatchItem.companionCount : 0);
         updateVirtualM3MStatsLine(result.stats);
+        updateM3MS2StatusBadge(result.anchorInfo);
         updateVirtualM3MExifBadge(exifMeta);
+        const ancTag = result.anchorInfo && result.anchorInfo.mode && result.anchorInfo.mode !== "none"
+          ? (" · " + result.anchorInfo.mode)
+          : "";
         updateVirtualM3MStatusUI(
-          "✅ Hoàn tất " + result.width + "×" + result.height + " px trong " + (result.totalElapsedMs / 1000).toFixed(2) + "s (" + result.avgTileMs + " ms/ô · " + virtualM3MState.epLabel + ")",
+          "✅ Hoàn tất " + result.width + "×" + result.height + " px trong " + (result.totalElapsedMs / 1000).toFixed(2) + "s (" + result.avgTileMs + " ms/ô · " + virtualM3MState.epLabel + ancTag + ")",
           100,
           virtualM3MState.epLabel + " · " + result.avgTileMs + " ms/ô"
         );
@@ -11100,7 +11851,12 @@ grass</textarea>
         "ndre_p50",
         "gndvi_mean",
         "veg_cover_pct_ndvi_ge_035",
-        "elapsed_sec"
+        "elapsed_sec",
+        "osavi_mean",
+        "anchor_mode",
+        "s2_scene_date",
+        "s2_day_diff",
+        "s2_clear_pct"
       ];
       const fmt = function(v, d) {
         return (typeof v === "number" && isFinite(v)) ? v.toFixed(d) : "";
@@ -11131,7 +11887,12 @@ grass</textarea>
           fmt(r.ndreP50, 5),
           fmt(r.gndviMean, 5),
           fmt(r.vegCoverPct, 2),
-          fmt(r.elapsedSec, 2)
+          fmt(r.elapsedSec, 2),
+          fmt(r.osaviMean, 5),
+          '"' + String(r.anchorMode || "").replace(/"/g, '""') + '"',
+          '"' + String(r.s2SceneDate || "").replace(/"/g, '""') + '"',
+          (typeof r.s2DayDiff === "number" && isFinite(r.s2DayDiff)) ? String(r.s2DayDiff) : "",
+          fmt(r.s2ClearPct, 1)
         ];
         lines.push(vals.join(","));
       });
@@ -11313,6 +12074,30 @@ grass</textarea>
         const tieX = Number(gridState.baseX) || 572184.45;
         const tieY = Number(gridState.baseY) || 1181420.18;
 
+        // Tiền đọc GPS/Ngày từ EXIF để tải Sentinel-2 L2A 1 lần duy nhất cho toàn bộ lô ảnh
+        let minLon = 999, minLat = 999, maxLon = -999, maxLat = -999;
+        let firstExif = null;
+        for (let k = 0; k < items.length; k++) {
+          if (!items[k].exifMeta) {
+            items[k].exifMeta = await readExifMetaFromFile(items[k].file);
+          }
+          const em = items[k].exifMeta;
+          if (!firstExif && em) firstExif = em;
+          if (em && typeof em.gpsLat === "number" && typeof em.gpsLon === "number") {
+            if (em.gpsLon < minLon) minLon = em.gpsLon;
+            if (em.gpsLat < minLat) minLat = em.gpsLat;
+            if (em.gpsLon > maxLon) maxLon = em.gpsLon;
+            if (em.gpsLat > maxLat) maxLat = em.gpsLat;
+          }
+        }
+        const batchBbox = (minLon < 999 && maxLon > -999) ? [minLon, minLat, maxLon, maxLat] : null;
+        const batchS2Cfg = getM3MS2AnchorConfig(firstExif);
+        let batchS2Resp = null;
+        if (batchS2Cfg.enabled) {
+          updateVirtualM3MStatusUI("🛰️ Đang lấy mốc Sentinel-2 L2A cho toàn lô (" + batchS2Cfg.flightDate + ")...", 3);
+          batchS2Resp = await fetchOrGetS2AnchorJS(batchS2Cfg, batchBbox);
+        }
+
         for (let i = 0; i < items.length; i++) {
           if (virtualM3MState.batchStopRequested) break;
           const item = items[i];
@@ -11331,6 +12116,7 @@ grass</textarea>
 
           const decoded = await decodeImageFileToCanvas(item.file, maxSide);
           const isLastOrPreview = (i === items.length - 1 || items.length <= 20 || i % 3 === 0);
+          const itemS2Cfg = getM3MS2AnchorConfig(item.exifMeta || firstExif);
           const res = await runVirtualM3MOnCanvas(decoded.canvas, {
             scope: "overview",
             label: item.name + " (" + decoded.canvas.width + "×" + decoded.canvas.height + " px)",
@@ -11338,6 +12124,8 @@ grass</textarea>
             fileName: item.name,
             exifMeta: item.exifMeta,
             doCalibrate: doCalibrate,
+            s2AnchorConfig: itemS2Cfg,
+            s2AnchorResp: batchS2Resp,
             buildPreviewCanvases: isLastOrPreview,
             onTileProgress: function(doneTiles, totalTiles, avgMs) {
               const overallPct = Math.round(((i + doneTiles / Math.max(1, totalTiles)) / items.length) * 100);
@@ -11347,6 +12135,7 @@ grass</textarea>
               );
             }
           });
+          if (res.anchorInfo) updateM3MS2StatusBadge(res.anchorInfo);
 
           const stem = res.stem;
           // 1. Xuất 4 file đơn kênh chuẩn Mavic 3M (_MS_G / _MS_R / _MS_RE / _MS_NIR.TIF + GPS/XMP) để ghép bản đồ so sánh vệ tinh
@@ -11611,7 +12400,7 @@ export default {
                 "cache-control": "public, max-age=86400",
                 "access-control-allow-origin": "*",
                 "x-uav-edge-worker": CUSTOM_DOMAIN,
-                "x-spectral-model": "phenophys_rgb_to_m3m_v1",
+                "x-spectral-model": "phenophys_rgb_to_m3m_v2",
               },
             });
           }
@@ -11624,27 +12413,142 @@ export default {
       return jsonResponse({
         status: "ok",
         available: true,
-        version: "2.0.0",
+        version: "2.1.0",
+        arch: "phenophys_local",
         model_id: "phenophys_rgb_to_m3m",
-        name: "PhenoPhysSpectralNet v2 (RGB Phantom 4 RTK -> Mavic 3M 4-Band, Vignetting-Free + EMA)",
+        name: "PhenoPhysSpectralNet v2 (Sóc Trăng CK1+CK2 · Local Context · Anti-Seam)",
         onnx_url: "/models/spectral/phenophys_rgb_to_m3m.onnx",
-        sha256: "8d46092800749ad804f684665a8d87488d5030440cce0b3df69fe76996af467e",
-        size_bytes: 1474686,
-        size_mb: 1.47,
-        params: 357532,
+        sha256: "ecbbb86329a983e8c53ebfb29d0bb61b265428660a48de273b1d78087a80f99e",
+        size_bytes: 1527290,
+        size_mb: 1.46,
+        params: 356380,
+        model_gsd_cm: 3.7,
+        option3_s2_anchor_supported: true,
         bands: ["G_560nm", "R_650nm", "RE_730nm", "NIR_860nm"],
         verified_metrics: {
-          test_psnr_mean_db: 29.64,
-          test_ssim_mean: 0.8796,
-          test_sam_deg: 3.934,
-          test_re_r2: 0.7677,
-          test_nir_r2: 0.6439,
-          test_ndvi_mae: 0.0622,
-          test_ndvi_r2: 0.6354,
-          test_ndre_mae: 0.0269,
-          test_ndre_r2: 0.7095,
+          best_epoch: 12,
+          ck1_val_psnr_mean_db: 26.993,
+          ck1_val_ssim_mean: 0.777,
+          ck1_val_sam_deg: 5.32,
+          ck1_val_ndvi_mae: 0.0855,
+          ck1_val_ndvi_r2: 0.8197,
+          ck2_calib_val_psnr_mean_db: 23.213,
+          ck2_calib_val_ndvi_mae: 0.0946,
+          ck2_calib_val_ndvi_r2: 0.7392,
+          ck2_unseen_283_raw_ndvi_mae: 0.121,
+          ck2_unseen_283_raw_ndvi_r2: 0.6423,
+          ck2_unseen_283_raw_nir_r2: 0.0811,
+          option3_s2_smooth_ortho_ndvi_mae_1m: 0.033,
+          option3_s2_smooth_ortho_ndre_mae_1m: 0.042,
+          option3_s2_smooth_ortho_gndvi_mae_1m: 0.037,
+          option3_s2_smooth_ortho_osavi_mae_1m: 0.037,
+          option3_s2_smooth_ortho_ndvi_r2: 0.884,
+          option3_s2_smooth_seam_ratio: 1.003,
         },
       });
+    }
+
+    if (request.method === "GET" && path === "/api/spectral/schedule") {
+      return jsonResponse({
+        status: "ok",
+        default_cycle_id: "ck3_2026_12_20",
+        default_bbox: [105.7640, 9.4038, 105.7698, 9.4102],
+        stage_presets_m3m: {
+          ck3_booting: [0.085, 0.055, 0.230, 0.480],
+          ck4_ripening: [0.145, 0.140, 0.255, 0.330],
+        },
+        cycles: [
+          {
+            id: "ck1_2026_10_25",
+            cycle: "CK1",
+            label: "CK1 · 25/10/2026 (Sạ / Đầu vụ)",
+            flight_date: "2026-10-25",
+            backup_date: "2026-10-24",
+            stage_preset: "none",
+            status: "completed",
+            s1d_note: "S1D 23/10 (+2 ngày)",
+            s2_note: "S2A 27/10 (+2d, sạch)",
+          },
+          {
+            id: "ck2_2026_11_28",
+            cycle: "CK2",
+            label: "CK2 · 28/11/2026 (Đẻ nhánh)",
+            flight_date: "2026-11-28",
+            backup_date: "2026-11-29",
+            stage_preset: "none",
+            status: "completed",
+            s1d_note: "S1D 28/11 (trùng 0 ngày)",
+            s2_note: "S2 22/11 (-6d, 98.6% sạch -> 30m mềm)",
+          },
+          {
+            id: "ck3_2026_12_20",
+            cycle: "CK3",
+            label: "CK3 · 20/12/2026 (Sắp trổ · S2C Δ=0d)",
+            flight_date: "2026-12-20",
+            backup_date: "",
+            stage_preset: "ck3_booting",
+            status: "upcoming",
+            s1d_note: "S1D 22/12 (-2 ngày)",
+            s2_note: "Trùng S2C 20/12 (Δ=0d) + S2A 22/12 (+2d)",
+          },
+          {
+            id: "ck4_2027_01_16",
+            cycle: "CK4",
+            label: "CK4 · 16/01/2027 (Chín rộ · S2B -2d)",
+            flight_date: "2027-01-16",
+            backup_date: "2027-01-17",
+            stage_preset: "ck4_ripening",
+            status: "upcoming",
+            s1d_note: "S1D 15/01 (+1 ngày)",
+            s2_note: "Kẹp giữa S2B 14/01 (-2d) & S2C 19/01 (+3d)",
+          },
+        ],
+      });
+    }
+
+    if (request.method === "POST" && path === "/api/spectral/s2-anchor") {
+      const body = await request.json().catch(() => ({}));
+      const preset = String((body && body.stage_preset) || "ck3_booting").toLowerCase();
+      const scaleMode = String((body && body.scale_mode) || "m3m").toLowerCase();
+      const forceMode = String((body && body.force_mode) || "auto").toLowerCase();
+      const targets = {
+        ck3_booting: [0.085, 0.055, 0.230, 0.480],
+        ck4_ripening: [0.145, 0.140, 0.255, 0.330],
+      };
+      let target = targets[preset] || null;
+      if (target && scaleMode === "boa") {
+        target = target.map((v) => Number((v / 1.35).toFixed(5)));
+      }
+      const mode = forceMode === "none" ? "none" : (target ? "stage_preset_fallback" : "none");
+      return jsonResponse({
+        status: "ok",
+        available: false,
+        edge_fallback: true,
+        cached: false,
+        strategy: {
+          mode: mode,
+          block_m: 0.0,
+          blend: 1.0,
+          iters: 1,
+          reason: "Edge Worker offline STAC fallback (chạy local port 8765 để tải Sentinel-2 COG 10 m)",
+        },
+        scene_date: "",
+        flight_date: String((body && body.flight_date) || ""),
+        day_diff: null,
+        clear_pct: 0.0,
+        scale_mode: scaleMode,
+        stage_preset: preset,
+        stage_preset_target: target,
+        grid: null,
+      });
+    }
+
+    if (request.method === "POST" && path === "/api/spectral/anchor-ortho") {
+      return jsonResponse({
+        status: "error",
+        edge_fallback: true,
+        error: "Neo Orthomosaic GeoTIFF cỡ lớn yêu cầu backend Python cục bộ (cổng 8765) hoặc notebook Colab Virtual_MS_From_RGB.",
+      }, 501);
     }
 
     if (request.method === "GET" && path === "/api/health") {

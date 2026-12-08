@@ -868,10 +868,10 @@ class TestRound3KeyManagementAndAutoTPUM3(unittest.TestCase):
         self.assertTrue(meta_path.is_file(), "Missing models/spectral/phenophys_rgb_to_m3m.json")
 
         raw_onnx = onnx_path.read_bytes()
-        self.assertEqual(len(raw_onnx), 1474686)
+        self.assertEqual(len(raw_onnx), 1527290)
         self.assertEqual(
             hashlib.sha256(raw_onnx).hexdigest(),
-            "8d46092800749ad804f684665a8d87488d5030440cce0b3df69fe76996af467e",
+            "ecbbb86329a983e8c53ebfb29d0bb61b265428660a48de273b1d78087a80f99e",
         )
 
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -892,7 +892,7 @@ class TestRound3KeyManagementAndAutoTPUM3(unittest.TestCase):
                     info = json.loads(resp.read().decode("utf-8"))
                 self.assertTrue(info.get("available"))
                 self.assertEqual(info.get("model_id"), "phenophys_rgb_to_m3m")
-                self.assertEqual(info.get("size_bytes"), 1474686)
+                self.assertEqual(info.get("size_bytes"), 1527290)
 
                 # 3. /models/spectral/phenophys_rgb_to_m3m.onnx serves exact binary with CORS
                 with urllib.request.urlopen(f"{base}/models/spectral/phenophys_rgb_to_m3m.onnx", timeout=5) as resp:

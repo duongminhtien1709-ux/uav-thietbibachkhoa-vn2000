@@ -32,6 +32,10 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
+from uav_app.adapters.spectral_anchor_routes import (
+    handle_spectral_get,
+    handle_spectral_post,
+)
 from uav_app.adapters.tpu_offload_worker import (
     PROCESSED_DATA_GDRIVE_FOLDER_ID,
     PROCESSED_DATA_GDRIVE_FOLDER_URL,
@@ -477,10 +481,52 @@ class WebGPUPublicRequestHandler(BaseHTTPRequestHandler):
             self._send_json(200, payload)
             return
 
+        query = (
+            urllib.parse.parse_qs(self.path.split("?", 1)[1])
+            if "?" in self.path
+            else {}
+        )
+        repo_root = Path(__file__).resolve().parents[2]
+        spec_get = handle_spectral_get(
+            path=path,
+            query=query,
+            repo_root=repo_root,
+            output_base_dir=getattr(self.app_server, "spectral_ortho_dir", None),
+        )
+        if spec_get is not None:
+            status_code, body_bytes, ctype, dl_name = spec_get
+            self._send_binary(status_code, body_bytes, ctype, filename=dl_name)
+            return
+
         self._send_json(404, {"error": "Endpoint not found", "path": path})
 
     def do_POST(self) -> None:
         path = self.path.split("?", 1)[0]
+
+        if path in ("/api/spectral/s2-anchor", "/api/spectral/anchor-ortho"):
+            content_length = int(self.headers.get("Content-Length", "0") or "0")
+            if content_length < 0 or content_length > 512 * 1024 * 1024:
+                self._send_json(413, {"status": "error", "error": "Payload exceeds 512 MB limit"})
+                return
+            raw_body = self.rfile.read(content_length) if content_length > 0 else b""
+            query = (
+                urllib.parse.parse_qs(self.path.split("?", 1)[1])
+                if "?" in self.path
+                else {}
+            )
+            repo_root = Path(__file__).resolve().parents[2]
+            spec_post = handle_spectral_post(
+                path=path,
+                raw_body=raw_body,
+                content_type=str(self.headers.get("Content-Type") or ""),
+                query=query,
+                repo_root=repo_root,
+                output_base_dir=getattr(self.app_server, "spectral_ortho_dir", None),
+            )
+            if spec_post is not None:
+                status_code, payload = spec_post
+                self._send_json(status_code, payload)
+                return
 
         if path == "/api/tpu/infer":
             content_length = int(self.headers.get("Content-Length", "0") or "0")

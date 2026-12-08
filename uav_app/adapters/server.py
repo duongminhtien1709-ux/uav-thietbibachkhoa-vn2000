@@ -15,6 +15,10 @@ from uav_app.adapters.autostart_and_argon_routes import (
     handle_automation_get,
     handle_automation_post,
 )
+from uav_app.adapters.spectral_anchor_routes import (
+    handle_spectral_get,
+    handle_spectral_post,
+)
 from uav_app.application.service import ProjectService
 
 
@@ -118,6 +122,8 @@ def make_server(project_root: Path, app_root: Path, port: int) -> ThreadingHTTPS
                     self.json_response(200, service.terrain_train_status())
                 elif (auto_get := handle_automation_get(route, parse_qs(parsed.query), project_root, app_root)) is not None:
                     self.json_response(200, auto_get)
+                elif (spec_get := handle_spectral_get(route, parse_qs(parsed.query), app_root, output_base_dir=getattr(server, "spectral_ortho_dir", None))) is not None:
+                    self.send_content(spec_get[0], spec_get[1], spec_get[2])
                 elif route == "/api/webgpu/licenses":
                     self.json_response(200, service.webgpu_licenses())
                 elif route == "/api/webgpu/model-stream":
@@ -194,8 +200,25 @@ def make_server(project_root: Path, app_root: Path, port: int) -> ThreadingHTTPS
                 self.json_response(403, {"error": "Yêu cầu không có mã phiên hợp lệ."})
                 return
             try:
-                route = urlsplit(self.path).path
+                parsed_post = urlsplit(self.path)
+                route = unquote(parsed_post.path)
                 size = int(self.headers.get("Content-Length", "0"))
+                if route in {"/api/spectral/s2-anchor", "/api/spectral/anchor-ortho"}:
+                    max_spec = 512 * 1024 * 1024 if route == "/api/spectral/anchor-ortho" else 65536
+                    if size < 0 or size > max_spec:
+                        raise ValueError("Yêu cầu vượt quá kích thước cho phép.")
+                    raw_body = self.rfile.read(size) if size > 0 else b""
+                    spec_res = handle_spectral_post(
+                        path=route,
+                        raw_body=raw_body,
+                        content_type=str(self.headers.get("Content-Type") or ""),
+                        query=parse_qs(parsed_post.query),
+                        repo_root=app_root,
+                        output_base_dir=getattr(server, "spectral_ortho_dir", None),
+                    )
+                    if spec_res is not None:
+                        self.json_response(spec_res[0], spec_res[1])
+                        return
                 max_body = 16 * 1024 * 1024 if route == "/api/terrain/dwg" else 65536
                 if size < 0 or size > max_body:
                     raise ValueError("Yêu cầu vượt quá kích thước cho phép.")

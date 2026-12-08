@@ -113,3 +113,15 @@ The **UAV GeoTIFF Studio & WebGPU Survey Portal** combines two precision-enginee
 - Never start coding a feature before its architecture diagram and design tokens are signed off in `ARCHITECTURE.md`.
 - **Never expose Owner/Developer Administration Panels to End-Users on `/webgpu.html`**: By default, `/webgpu.html` MUST render ONLY the clean **3-Step UAV Survey Workflow** (`Bước 01: Xác thực License Key & Chọn Mô hình`, `Bước 02: Tải Ảnh UAV & DEM`, `Bước 03: Chạy Suy luận WebGPU & Xuất CAD`). All internal host/developer panels (`Tự động mở Cổng Web Host`, `Git Push / Lưu CODE_DATA Drive`, `Đồ thị Tri thức Graphify`, `Vòng lặp Gemini 4 Argon`, `Quản trị & Cấp phát Mã Key`) MUST remain strictly hidden (`display: none`) unless explicitly unlocked by the software owner via `?admin=1` + Admin Password.
 - **Never show a Stop/Cancel Button (`⏹ Dừng` / `Hủy`) when a process is not running (`State-Driven Action Visibility`)**: Any Stop/Cancel button (`#argonStopBtn`, `#cancelJobBtn`, `#stopBtn`) MUST default to `display: none` when the task status is `Sẵn sàng` / `Idle` / `Hoàn tất` (`running === false`) and ONLY become visible (`display: inline-flex`) while `running === true`. Append cache-busting query strings (`?v=20261109_2`) when updating UI scripts so browsers immediately load the latest state logic.
+
+---
+
+## 6. Sub-card Hướng 3 Neo Phổ Trơn Sentinel-2 trong `#virtual-m3m-panel` (Bản vẽ #23)
+
+- **Vị trí**: Nằm gọn bên trong `<details open id="virtual-m3m-panel">` của `ui/index.html` (`MO_WEB_NHAN_DIEN_NGAY.html` & Cloudflare Worker), tuyệt đối không mở rộng hay làm tăng chiều cao `.control-column` trên `ui/webgpu.html`.
+- **Daylight Surface & Border Tokens** (đồng bộ `#virtual-m3m-panel`):
+  - Sub-card container `#m3m-s2-anchor-box`: nền `#f0fdfa`, viền `1px solid #99f6e4`, bo góc `6px`, padding `6px 8px`.
+  - Header & badge trạng thái `#m3m-s2-status-badge`: monospace `tabular-nums`, font `10px`, weight `700`, màu `#0e7490` (tự động/mặc định), chuyển `#007a52` khi neo `s2_10m_smooth`, `#0b7290` khi neo `s2_30m_soft`, `#b45309` khi chuyển `stage_preset_fallback`.
+  - Lưới điều khiển 2 cột nhỏ gọn (`grid-template-columns: 1fr 1fr; gap: 4px`): bộ chọn chu kỳ (`#m3m-cycle-select`: CK1–CK4 & Auto EXIF), ngày bay (`#m3m-flight-date-input`), thang phản xạ (`#m3m-s2-scale-select`: `m3m` ×1.35 / `boa`), và dự phòng (`#m3m-stage-preset-select`: `ck3_booting` / `ck4_ripening` / `none`).
+  - Nút neo Orthomosaic (`#btn-m3m-anchor-ortho`): nút phụ viền `#0b7290`, chữ `#0e7490`, kết quả và link tải 4 chỉ số (`NDVI / NDRE / GNDVI / OSAVI.tif`) gọn trong `#m3m-ortho-result-box`.
+- **Tuân thủ Emoji Cấm**: Tuyệt đối không dùng `"🙈"`, `"🔮"`, `"✨"`, `"❓"`, `"💡"` ở bất kỳ đâu trong `ui/index.html`, `MO_WEB_NHAN_DIEN_NGAY.html`, hay `deploy/cloudflare_worker_thietbibachkhoa.js`.

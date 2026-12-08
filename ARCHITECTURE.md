@@ -1139,3 +1139,38 @@ flowchart TD
   - Luôn ghi `anchor_mode`, `s2_date`, `s2_day_diff`, `s2_clear_pct` vào manifest/JSON kiểm toán để người dùng biết chính xác từng chuyến bay đã neo ở chế độ nào.
 - **Ký duyệt**: `[ARCHITECTURE SIGN-OFF: APPROVED FOR CODING — BẢN VẼ #22]` — 0 import cycle, không xung đột tệp, không gián đoạn Web Host `8765`.
 
+### Mục 32 / Bản vẽ #23 (2026-12-07): Tích hợp Model v2 (`run_v2` / `phenophys_local`) + Hướng 3 Neo Phổ Trơn Sentinel-2 + Lịch bay 4 Chu Kỳ lên Web App (`8765` / `8766` / Cloudflare Worker)
+- **Trạng thái**: `[ARCHITECTURE SIGN-OFF: APPROVED FOR CODING — BẢN VẼ #23]`
+- **Nâng cấp mô hình Web ONNX (`models/spectral/phenophys_rgb_to_m3m.onnx`)**:
+  - Thay thế trọng số cũ bằng **Model v2 (`run_v2` · `phenophys_local`)** với **356.380 tham số**, dung lượng **1.527.290 bytes (1,46 MB)**, SHA-256 `ecbbb86329a983e8c53ebfb29d0bb61b265428660a48de273b1d78087a80f99e`, huấn luyện gộp Sóc Trăng CK1 + 20% đầu CK2 (epoch tốt nhất 12/30; sai số thô trên 283 ảnh CK2 chưa thấy `NDVI_MAE = 0,1210`, `NDVI_R² = 0,6423`, `NIR_R² = +0,0811`, `SAM = 9,19°`, không ranh ô tile).
+  - Sau khi ghép với Hướng 3 (`s2_10m_smooth` trên Orthomosaic `0,25 m`), sai số đạt `NDVI@1m = 0,033`, `NDRE@1m = 0,042`, `GNDVI@1m = 0,037`, `OSAVI@1m = 0,037`, `NDVI R² = 0,884`, `seam_ratio = 1,003×`.
+- **Lịch bay 4 chu kỳ tích hợp (đồng bộ Sentinel-1D 12 ngày & Sentinel-2)**:
+  - **CK1 (`ck1_2026_10_25`)**: `2026-10-25` (dự phòng `24/10`, sạ/đầu vụ — đã xong).
+  - **CK2 (`ck2_2026_11_28`)**: `2026-11-28` (dự phòng `29/11`, đẻ nhánh — đã xong; neo `30 m` mềm `22/11`).
+  - **CK3 (`ck3_2026_12_20`)** *(mặc định hiện hành)*: `2026-12-20` (sắp trổ — **trùng ngày S2C `20/12 Δ=0d`** + S2A `22/12 +2d`, dự phòng `ck3_booting`).
+  - **CK4 (`ck4_2027_01_16`)**: `2027-01-16` (dự phòng `17/01`, chín rộ — kẹp giữa S2B `14/01 -2d` & S2C `19/01 +3d`, dự phòng `ck4_ripening`).
+- **Kiến trúc module (0 import cycle, không gián đoạn Web Host `8765`/`8766`)**:
+  | Tệp | Vai trò | Phụ thuộc |
+  | :--- | :--- | :--- |
+  | `uav_app/adapters/spectral_anchor_routes.py` | Adapter lá phục vụ REST `/api/spectral/schedule`, `/api/spectral/s2-anchor` (cache bounded 6h), `/api/spectral/anchor-ortho` (đọc raw bytes/JSON → chạy `anchor_orthomosaic` theo tile), `/api/spectral/ortho-file/<job_id>/<filename>` (chống path traversal). | Lazy import `rgb_to_m3m_pipeline.sentinel2_anchor` — **không import server hay domain** → `0 import cycle`. |
+  | `uav_app/adapters/webgpu_public_server.py` | Gắn GET & POST routes `/api/spectral/*` vào cổng WebGPU công khai (`8765`), xử lý binary upload `/api/spectral/anchor-ortho` trước `_read_json_body()`. | Gọi `spectral_anchor_routes`. |
+  | `uav_app/adapters/server.py` | Gắn cùng `/api/spectral/*` vào local server (`8766`, vẫn qua `valid_origin` + `X-Session-Token`). | Gọi `spectral_anchor_routes`. |
+  | `ui/index.html` ≡ `MO_WEB_NHAN_DIEN_NGAY.html` ≡ `deploy/cloudflare_worker_thietbibachkhoa.js` | Giao diện `#m3m-s2-anchor-box` trong `#virtual-m3m-panel`; thuật toán pure-JS **WGS84 → UTM + Smooth Ratio Modulation (2 vòng song tuyến) + Dự phòng CK3/CK4** áp trực tiếp trên WebGPU canvas & batch queue; upload Orthomosaic 4-band tải 4 chỉ số GeoTIFF; Cloudflare Edge có `GET /api/spectral/schedule` & graceful fallback khi không có backend Python cục bộ. | `onnxruntime-web`, REST `/api/spectral/*`. |
+- **Hợp đồng API REST**:
+  - `GET /api/spectral/schedule` → `{status, default_cycle_id, default_bbox, stage_presets_m3m, cycles}`.
+  - `POST /api/spectral/s2-anchor` → `{status, available, cached, strategy, scene_date, flight_date, day_diff, clear_pct, scale_mode, stage_preset, stage_preset_target, grid: {crs, utm_zone, hemisphere, x0, y1, res_m, width, height, bands_f32_b64, clear_u8_b64}}`.
+  - `POST /api/spectral/anchor-ortho` (raw `application/octet-stream` / `image/tiff` hoặc JSON) → `{status, job_id, report, download_urls: {ortho, report, NDVI, NDRE, GNDVI, OSAVI}}`.
+  - `GET /api/spectral/ortho-file/<job_id>/<filename>` → luồng tệp GeoTIFF / JSON báo cáo đã kiểm tra ranh thư mục an toàn.
+
+```mermaid
+flowchart TD
+    UI["Web UI (#virtual-m3m-panel / #m3m-s2-anchor-box)\nONNX WebGPU Model v2 (1,46 MB · 356k params)"] -->|"Chọn chu kỳ CK1–CK4 hoặc Auto EXIF"| API_S["POST /api/spectral/s2-anchor\n(Cache 6h · STAC 48PWR)"]
+    API_S -->|"Online L2A grid (float32 B64)"| JS_MOD["applySmoothRatioAnchorJS\nWGS84→UTM + Smooth Ratio 2 vòng\nhoặc 30m mềm"]
+    API_S -->|"Offline / Mây kín / Edge Worker"| JS_FB["applyStagePresetFallbackJS\nNhân mềm CK3 (0,085/0,055/0,23/0,48)\nhoặc CK4 (0,145/0,14/0,255/0,33)"]
+    JS_MOD & JS_FB --> OUT_RAW["Xuất 4 kênh _MS_*.TIF + Float32 + CSV (OSAVI & chế độ neo)"]
+    UI -->|"Upload Orthomosaic 4-Band (.TIF)"| API_O["POST /api/spectral/anchor-ortho\nspectral_anchor_routes.py → anchor_orthomosaic()"]
+    API_O --> OUT_ORTHO["GET /api/spectral/ortho-file/<job_id>/<file>\nanchored_4band.tif + NDVI / NDRE / GNDVI / OSAVI.tif"]
+```
+
+- **Ký duyệt**: `[ARCHITECTURE SIGN-OFF: APPROVED FOR CODING — BẢN VẼ #23]`
+

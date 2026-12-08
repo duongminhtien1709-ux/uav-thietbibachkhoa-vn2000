@@ -32,8 +32,8 @@ md("""
 1 ảnh RGB (`DJI_0001.JPG` của Phantom 4 RTK hoặc `DJI_..._D.JPG` của M3M) → 4 ảnh phổ **cùng kích thước, cùng tâm ảnh,
 cùng EXIF/GPS/XMP** → nạp thẳng vào Pix4D / Metashape / DJI Terra / ODM như ảnh chụp thật.
 
-**Hướng 3 (Bản vẽ #22):**
-- Độ nét tán lá `1,25–2,5 cm` từ AI RGB→4 kênh (`G, R, RE, NIR`).
+**Hướng 3 (Bản vẽ #22 & #23 — mặc định Model v2 `run_v2` · Sóc Trăng CK1+CK2):**
+- Độ nét tán lá `1,25–2,5 cm` từ AI RGB→4 kênh (`G, R, RE, NIR`), mặc định **`run_v2`** (`phenophys_local`).
 - **Tự tải Sentinel-2 L2A** đúng ngày bay (lọc bỏ mây mỏng `SCL=7`) và **neo mặt phẳng tỷ lệ trơn** → **không bị sọc/ô vuông (`1,00×`)**, đồng nhất tất cả chỉ số (`NDVI, NDRE, GNDVI, OSAVI`).
 - **Chốt an toàn tự động:** S2 sạch & lệch `≤ 3 ngày` → neo trơn `10 m`; lệch `4–7 ngày` → neo mềm cấp thửa `30 m`; mây kín `> 7 ngày` → tự chuyển sang dự phòng ngưỡng `CK3/CK4`.
 - **Ô 6 (tuỳ chọn):** Neo trực tiếp lên **Orthomosaic 4 kênh đã ghép** (Pix4D/Metashape/Terra) — khuyên dùng để khớp toạ độ RTK/VN2000 tuyệt đối 100%.
@@ -47,7 +47,7 @@ code("""
 DATA_ROOT_ID = "1UdV4Yk3j60TUxz_gCTezM1zsDlMgrfQf"   # DATA RAW+ XU LY 2/4 STAGE
 INPUT_FOLDER_ID = ""            # <-- ID thư mục ảnh RGB trên Drive (phần cuối link .../folders/<ID>)
 OUTPUT_NAME = "Lan_bay_moi"      # tên thư mục kết quả trên Drive
-MODEL_CHOICE = "run_stage1"     # "run_stage1" (v1) | "run_v2" (v2 ngữ cảnh cục bộ + chung 2 chu kỳ) | "run_stage2ft"
+MODEL_CHOICE = "run_v2"         # "run_v2" (mặc định: chung CK1+CK2, ngữ cảnh cục bộ) | "run_stage1" (v1) | "run_stage2ft"
 MODEL_GSD_CM = {"run_stage1": 3.0, "run_v2": 3.7, "run_stage2ft": 7.4}[MODEL_CHOICE]
 USE_STAGE2_CALIBRATION = False  # True chỉ khi bay bằng M3M ở giai đoạn giống chu kỳ 2
 ALTITUDE_M = 0                  # 0 = đọc độ cao bay từ XMP; nhập tay nếu ảnh thiếu RelativeAltitude
